@@ -1,4 +1,11 @@
-# Home+
+# Home+ · Performance build
+
+> **Unofficial fork of [pbalazaar/home-plus](https://github.com/pbalazaar/home-plus) based on v0.33.0.**
+> [Changes and benchmark results](PERFORMANCE.md) · [Test IPK](packages/perf-test/com.github.pbalazaar.homeplus_0.33.0_all.ipk?raw=true) · [Checksum](packages/SHA256SUMS)
+>
+> The test IPK uses the upstream app ID and version and can replace your installation. It has only been benchmarked on a desktop. The Homebrew Channel instructions below install the upstream version. The original service requires root and can register a startup script.
+
+## Upstream README
 
 **A home screen replacement for rooted LG webOS TVs**, with Continue Watching from Plex, Jellyfin, Emby and Stremio, and no ads.
 
