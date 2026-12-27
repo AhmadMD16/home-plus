@@ -4,6 +4,84 @@
 
 #include "home.h"
 
+/* A Settings navigation replaces one sheet with another. Transfer a matching
+ * texture at most once, just across that rebuild. The current sheet owns all
+ * other textures as usual. Overflow and long strings simply render normally.
+ * No extra textures survive the end of settings_page. */
+enum { LABELS = 96 };
+typedef struct {
+    Tex *tex;
+    Font *font;
+    float px;
+    int limit, held;
+    char text[192];
+} Label;
+static Label labels[LABELS];
+static int rebuilding;
+
+void sheet_reuse_begin(void)
+{
+    static unsigned seen;
+    rebuilding = !lang_stale(&seen) && S.sheet.split && S.sheet.open;
+}
+
+void sheet_reuse_end(void)
+{
+    for (int i = 0; i < LABELS; i++) {
+        if (labels[i].held) {
+            tex_free(&labels[i].tex);
+            labels[i].held = 0;
+        }
+    }
+}
+
+/* Only an actual owner may transfer the texture. Handle a row's description
+ * being replaced during construction as well as a whole sheet being closed. */
+void sheet_release(Tex **p)
+{
+    if (!*p) return;
+    if (S.sheet.split) {
+        for (int i = 0; i < LABELS; i++) {
+            Label *l = &labels[i];
+            if (l->tex != *p) continue;
+            if (rebuilding) {
+                l->held = 1;
+                *p = NULL;
+                return;
+            }
+            l->tex = NULL;
+            break;
+        }
+    }
+    tex_free(p);
+}
+
+Tex *sheet_text_render(Font *font, float px, const char *text, int limit, int *w, int *h)
+{
+    if (!S.sheet.split || !text || !*text || strlen(text) >= sizeof labels[0].text)
+        return text_render(font, px, text, limit, w, h);
+    Label *slot = NULL;
+    for (int i = 0; i < LABELS; i++) {
+        Label *l = &labels[i];
+        if (!l->tex && !slot) slot = l;
+        if (l->held && l->font == font && l->px == px && l->limit == limit && !strcmp(l->text, text)) {
+            l->held = 0;
+            *w = l->tex->w;
+            *h = l->tex->h;
+            return l->tex;
+        }
+    }
+    Tex *t = text_render(font, px, text, limit, w, h);
+    if (slot && t) {
+        slot->tex = t;
+        slot->font = font;
+        slot->px = px;
+        slot->limit = limit;
+        strcpy(slot->text, text);
+    }
+    return t;
+}
+
 void sheet_close(void)
 {
     design_clear();
@@ -18,16 +96,17 @@ void sheet_close(void)
     S.sheet.locked = 0;
     S.trakt_poll = 0;
     S.youtube_poll = 0;
-    tex_free(&S.sheet.ptitle);
-    tex_free(&S.sheet.psub);
-    for (int c = 0; c < S.sheet.ncat; c++) tex_free(&S.sheet.cat_tex[c]);
-    S.sheet.ncat = S.sheet.split = S.sheet.side = 0;
+    sheet_release(&S.sheet.ptitle);
+    sheet_release(&S.sheet.psub);
+    for (int c = 0; c < S.sheet.ncat; c++) sheet_release(&S.sheet.cat_tex[c]);
     for (int i = 0; i < S.sheet.n; i++) {
-        tex_free(&S.sheet.it[i].tex);
-        tex_free(&S.sheet.it[i].val);
-        tex_free(&S.sheet.it[i].desc);
+        sheet_release(&S.sheet.it[i].tex);
+        sheet_release(&S.sheet.it[i].val);
+        sheet_release(&S.sheet.it[i].desc);
         memset(&S.sheet.it[i], 0, sizeof S.sheet.it[i]);
     }
+    S.sheet.ncat = S.sheet.split = S.sheet.side = 0;
+    rebuilding = 0;
     S.sheet.open = 0;
     S.sheet.n = 0;
     S.sheet.page = S.sheet.parent = S.sheet.parent_index = S.sheet.wide = S.sheet.code = 0;
@@ -77,7 +156,7 @@ void sheet_add_w(const char *label, Action act, int arg, int destructive, int ma
     it->arg = arg;
     it->destructive = destructive;
     it->id[0] = 0; /* (sheet_add_app's, or none: not the last sheet's) */
-    it->tex = text_render(S.f_medium, ROW_PX, label, max_w, &it->w, &it->h);
+    it->tex = sheet_text_render(S.f_medium, ROW_PX, label, max_w, &it->w, &it->h);
 }
 
 void sheet_add(const char *label, Action act, int arg, int destructive)

@@ -557,7 +557,10 @@ int render(float dt, const char *shot)
         perf_probe(PROBE_BACKDROP);
     }
 
-    r_frame_begin(8, 8, 11);
+    /* A fully opaque shelf starts with black. Clear directly to that colour
+     * so it needs no second full-screen pass (see draw_shelf_art). */
+    if (S.recents.t < 1 && S.scrolled == 0) r_frame_begin(0, 0, 0);
+    else r_frame_begin(8, 8, 11);
     perf_probe(PROBE_SCREEN);
     r_use_backdrop(0);
     if (S.recents.t < 1) draw_scene(0); /* (open, Recents covers it) */

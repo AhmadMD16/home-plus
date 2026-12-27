@@ -286,11 +286,33 @@ static int icon_inside(int kind, float x, float y)
     return 0;
 }
 
+#ifdef HOMEPLUS_BAKED
+#include "glyphs.h"
+#endif
+
 Tex *gfx_icon(int kind, int size)
 {
     enum { SS = 4 };
     unsigned char *px = malloc((size_t)size * size * 4);
     if (!px) return NULL;
+#ifdef HOMEPLUS_BAKED
+    /* Fixed sizes used by the launcher. Keep the sampler below for other
+     * dimensions and for the build-time generator. */
+    if (kind >= 0 && kind < ICON_COUNT && (size == 64 || size == 128)) {
+        const unsigned int *pos = glyph_pos[size == 128];
+        memset(px, 255, (size_t)size * size * 4);
+        int n = 0;
+        for (unsigned int i = pos[kind]; i < pos[kind + 1]; i += 2) {
+            for (int j = 0; j < glyph_runs[i]; j++) {
+                px[4*n + 3] = glyph_runs[i+1];
+                n++;
+            }
+        }
+        Tex *t = r_tex(px, size, size);
+        free(px);
+        return t;
+    }
+#endif
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {
             int n = 0;

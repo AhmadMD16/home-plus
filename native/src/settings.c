@@ -34,7 +34,7 @@ void settings_row(const char *label, const char *value, Action act, int arg, int
     if (S.sheet.n >= MAX_SHEET) return;
     SheetItem row = { 0 }; /* (its value first: its name has the room that leaves) */
     row.chevron = chevron;
-    if (value && *value) row.val = text_render(S.f_medium, ROW_PX, value, S.large_text ? 470 : 380, &row.vw, &row.vh);
+    if (value && *value) row.val = sheet_text_render(S.f_medium, ROW_PX, value, S.large_text ? 470 : 380, &row.vw, &row.vh);
     int room = row_room(&row, settings_steps(act));
     sheet_add_w(label, act, arg, destructive, S.large_text || room < 600 ? room : 600);
     SheetItem *it = &S.sheet.it[S.sheet.n - 1];
@@ -86,7 +86,7 @@ static void cats_build(void)
         int c = S.sheet.ncat++;
         S.sheet.cat_page[c] = CATS[i].page;
         S.sheet.cat_icon[c] = CATS[i].icon;
-        S.sheet.cat_tex[c] = text_render(S.f_medium, S.large_text ? 35 : 29, T(CATS[i].name), SIDE_W - PAD - PAD / 2 - 76 - 14, &S.sheet.cat_w[c], &S.sheet.cat_h[c]);
+        S.sheet.cat_tex[c] = sheet_text_render(S.f_medium, S.large_text ? 35 : 29, T(CATS[i].name), SIDE_W - PAD - PAD / 2 - 76 - 14, &S.sheet.cat_w[c], &S.sheet.cat_h[c]);
     }
 }
 
@@ -118,8 +118,8 @@ static void settings_desc(const char *text)
     if (!S.sheet.n || S.large_text > 1) return;
     SheetItem *it = &S.sheet.it[S.sheet.n - 1];
     int room = row_room(it, S.sheet.split && settings_steps(it->act));
-    tex_free(&it->desc);
-    it->desc = text_render(S.f_medium, SPLIT_DESC_PX, text, room < 760 ? room : 760, &it->dw, &it->dh);
+    sheet_release(&it->desc);
+    it->desc = sheet_text_render(S.f_medium, SPLIT_DESC_PX, text, room < 760 ? room : 760, &it->dw, &it->dh);
 }
 
 static void row(const char *label, const char *value, Action act, int arg, int chevron, const char *desc)
@@ -145,6 +145,7 @@ void settings_page(int page, int index)
     }
     char v[96], v2[96];
     int home_on = S.home_mode[0] && strcmp(S.home_mode, "off"), chooser = !strcmp(S.home_mode, "chooser");
+    sheet_reuse_begin();
     sheet_open(T("Settings"));
     S.sheet.split = 1; /* (before its rows: their room is a page's, row_room) */
     cats_build();
@@ -163,8 +164,8 @@ void settings_page(int page, int index)
             text_fmt(v2, sizeof v2, T("%s is on."), preset_name(S.preset));
             about = v2;
         }
-        S.sheet.ptitle = text_render(S.f_semi, S.large_text ? 52 : 44, T(CATS[i].name), 900, &S.sheet.ptw, &S.sheet.pth);
-        S.sheet.psub = text_render(S.f_medium, S.large_text ? 32 : SHEET_BODY_PX, about, SPLIT_W - SIDE_W - 2 * PAD, &S.sheet.psw, &S.sheet.psh);
+        S.sheet.ptitle = sheet_text_render(S.f_semi, S.large_text ? 52 : 44, T(CATS[i].name), 900, &S.sheet.ptw, &S.sheet.pth);
+        S.sheet.psub = sheet_text_render(S.f_medium, S.large_text ? 32 : SHEET_BODY_PX, about, SPLIT_W - SIDE_W - 2 * PAD, &S.sheet.psw, &S.sheet.psh);
     }
     switch (page) {
     case PAGE_HOME:
@@ -323,6 +324,7 @@ void settings_page(int page, int index)
     S.sheet.index = index > 0 && index < S.sheet.n ? index : 0;
     S.sheet.first = keep_in_view(0, S.sheet.index, rows, S.sheet.n, rows > 4);
     S.sheet.scroll = (float)S.sheet.first;
+    sheet_reuse_end();
 }
 
 /* from the list on the left into the page on show (App Tiles: on the look that's on) */

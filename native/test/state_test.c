@@ -81,7 +81,13 @@ void text_note_wrap(const Font *f, float px, int max_w, int max_lines, int cut, 
 }
 
 const char *T(const char *s) { return s; }
-int lang_stale(unsigned *seen) { (void)seen; return 0; }
+static unsigned lang_revision;
+int lang_stale(unsigned *seen)
+{
+    if (*seen == lang_revision) return 0;
+    *seen = lang_revision;
+    return 1;
+}
 const char *lang_tag(void) { return "en"; }
 static Uint32 fake_ticks = 5000;
 Uint32 SDL_GetTicks(void) { return fake_ticks; }
@@ -192,8 +198,17 @@ static void check(int ok, const char *what)
     }
 }
 
+static void release_glyphs(void)
+{
+    for (int i = 0; i < ICON_COUNT; i++) {
+        tex_free(&S.cc.glyph[i]);
+        tex_free(&S.cc.glyph_big[i]);
+    }
+}
+
 static void reset(void)
 {
+    release_glyphs();
     sheet_close();
     for (int i = 0; i < S.napps; i++) {
         tex_free(&S.apps[i].art_tex);
@@ -1690,8 +1705,36 @@ static void test_wallpaper_album(void)
     check(live_tex == 0, "nothing of it is left");
 }
 
+static void test_settings_reuse(void)
+{
+    reset();
+    settings_page(PAGE_DISPLAY, 0);
+    unsigned cat = S.sheet.cat_tex[0]->id, title = S.sheet.ptitle->id;
+    int total = live_tex, h = S.sheet.cat_h[0];
+    for (int i = 0; i < 50; i++) settings_page(PAGE_DISPLAY, i % 3);
+    check(S.sheet.cat_tex[0]->id == cat && S.sheet.ptitle->id == title, "identical labels survive rebuilds");
+    check(live_tex == total, "no texture growth while stepping");
+    S.large_text = 1;
+    settings_page(PAGE_DISPLAY, 0);
+    check(S.sheet.cat_tex[0]->id != cat && S.sheet.cat_h[0] > h, "larger text rasterizes again");
+    cat = S.sheet.cat_tex[0]->id;
+    lang_revision++;
+    settings_page(PAGE_DISPLAY, 0);
+    check(S.sheet.cat_tex[0]->id != cat, "language change invalidates all labels");
+    for (int i = 0; i < 50; i++) settings_page(PAGE_MAIN, i % S.sheet.ncat);
+    sheet_open("Other");
+    release_glyphs(); /* the shared Control Center symbols outlive Settings */
+    /* split_hint keeps its two keyboard prompts until the language changes.
+     * The only other live texture is the new sheet's title. */
+    check(live_tex == 3, "only the new title and the two shared split hints remain");
+    sheet_close();
+    check(live_tex == 2, "only the two shared split hints remain on exit");
+    reset();
+}
+
 int main(void)
 {
+    test_settings_reuse();
     test_art_leak_and_bounds();
     test_apps_sig_past_4k();
     test_inputs_row();

@@ -25,15 +25,25 @@ ASSETS := $(shell find assets)
 
 all: build/host/homeplus build/host/.assets
 
-build/host/homeplus: $(SRC) src/*.h
+# Generate once on the build host, including when cross-compiling for the TV.
+HOSTCC ?= cc
+GLYPH := build/generated/glyphs.h
+BAKED := -Ibuild/generated -DHOMEPLUS_BAKED
+
+$(GLYPH): tools/bake-glyphs.c src/gfx.c src/gfx.h src/render.h third_party/stb_truetype.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -o $@ $(SRC) $(HOST_SDL) -lm -lpthread -ldl
+	$(HOSTCC) $(CFLAGS) -Isrc -ffunction-sections -fdata-sections -Wl,--gc-sections -o $(@D)/bake-glyphs tools/bake-glyphs.c src/gfx.c -lm
+	$(@D)/bake-glyphs > $@.tmp && mv $@.tmp $@
+
+build/host/homeplus: $(SRC) src/*.h $(GLYPH)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(BAKED) -o $@ $(SRC) $(HOST_SDL) -lm -lpthread -ldl
 
 webos: build/webos/homeplus build/webos/.assets
 
-build/webos/homeplus: $(SRC) src/*.h
+build/webos/homeplus: $(SRC) src/*.h $(GLYPH)
 	@mkdir -p $(@D)
-	$(WEBOS_CC) $(CFLAGS) -o $@ $(SRC) \
+	$(WEBOS_CC) $(CFLAGS) $(BAKED) -o $@ $(SRC) \
 	  -L$(WEBOS_SYSROOT)/usr/lib -lSDL2 -lm -lpthread -ldl -Wl,-rpath-link,$(WEBOS_SYSROOT)/usr/lib
 	$(WEBOS_SDK)/bin/arm-webos-linux-gnueabi-strip $@
 

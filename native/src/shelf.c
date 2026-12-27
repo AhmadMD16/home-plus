@@ -966,7 +966,8 @@ void draw_shelf_art(Uint8 alpha, int backdrop)
 {
     if (!alpha) return;
     float t = S.pic_a;
-    r_fill(0, 0, 0, alpha);
+    /* Both backdrop targets and the unscrolled screen already clear to black. */
+    if (!backdrop && (S.scrolled != 0 || alpha < 255)) r_fill(0, 0, 0, alpha);
     if (t < 1) {
         float under = 1 - t;
         if (pic_has_image(S.pic_under) && pic_has_image(S.pic_top))

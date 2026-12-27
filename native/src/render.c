@@ -108,6 +108,9 @@ static const char *FS_LOGO =
     "    gl_FragColor = c;\n"
     "}\n";
 
+/* Full-window fades never sample a rounded edge. */
+static const char *FS_FILL = "uniform vec4 u_color;\nvoid main() { gl_FragColor = u_color; }\n";
+
 static const char *FS_SHAPE =
     "uniform vec4 u_color;\n"
     "uniform vec4 u_rect;\n"
@@ -319,7 +322,7 @@ static struct {
     float orbit_x, orbit_y; /* OLED pixel orbit, screen only */
     float tx, ty;           /* r_translate(), on every target */
     float ox, oy;       /* offset for the current target */
-    Prog tex, logo, shape, shadow, rim, down, up, glass, sheen;
+    Prog tex, logo, shape, fill, shadow, rim, down, up, glass, sheen;
     Prog *cur;
     int active_unit, vp_w, vp_h;
     GLuint bound_tex[2], cur_fbo;
@@ -378,21 +381,16 @@ static GLuint compile(GLenum kind, const char *src1, const char *src2)
     return s;
 }
 
-static int program(Prog *p, const char *fs)
+static int program(Prog *p, GLuint v, const char *fs)
 {
     memset(p, 0, sizeof *p);
-    GLuint v = compile(GL_VERTEX_SHADER, VS, NULL), f = compile(GL_FRAGMENT_SHADER, FS_HEAD, fs);
-    if (!v || !f) {
-        if (v) gl.DeleteShader(v);
-        if (f) gl.DeleteShader(f);
-        return 0;
-    }
+    GLuint f = compile(GL_FRAGMENT_SHADER, FS_HEAD, fs);
+    if (!f) return 0;
     p->id = gl.CreateProgram();
     gl.AttachShader(p->id, v);
     gl.AttachShader(p->id, f);
     gl.BindAttribLocation(p->id, 0, "a_pos");
     gl.LinkProgram(p->id);
-    gl.DeleteShader(v);
     gl.DeleteShader(f);
     GLint ok = 0;
     gl.GetProgramiv(p->id, GL_LINK_STATUS, &ok);
@@ -614,8 +612,15 @@ int r_init(SDL_Window *win, int logical_w, int logical_h)
     R.bound_tex[0] = R.bound_tex[1] = 0;
     gl.ActiveTexture(GL_TEXTURE0);
 
-    if (!program(&R.tex, FS_TEX) || !program(&R.logo, FS_LOGO) || !program(&R.shape, FS_SHAPE) || !program(&R.shadow, FS_SHADOW) || !program(&R.rim, FS_RIM) ||
-        !program(&R.down, FS_DOWN) || !program(&R.up, FS_UP) || !program(&R.glass, FS_GLASS) || !program(&R.sheen, FS_SHEEN)) {
+    /* The programs differ only in their fragment stage. */
+    GLuint vertex = compile(GL_VERTEX_SHADER, VS, NULL);
+    int ok = vertex && program(&R.tex, vertex, FS_TEX) && program(&R.logo, vertex, FS_LOGO) &&
+             program(&R.shape, vertex, FS_SHAPE) && program(&R.shadow, vertex, FS_SHADOW) &&
+             program(&R.fill, vertex, FS_FILL) && program(&R.rim, vertex, FS_RIM) && program(&R.down, vertex, FS_DOWN) &&
+             program(&R.up, vertex, FS_UP) && program(&R.glass, vertex, FS_GLASS) &&
+             program(&R.sheen, vertex, FS_SHEEN);
+    if (vertex) gl.DeleteShader(vertex);
+    if (!ok) {
         r_shutdown();
         return 0;
     }
@@ -654,7 +659,7 @@ void r_shutdown(void)
             gl.DeleteBuffers(1, &R.quad);
             R.quad = 0;
         }
-        Prog *progs[] = { &R.tex, &R.logo, &R.shape, &R.shadow, &R.rim, &R.down, &R.up, &R.glass, &R.sheen };
+        Prog *progs[] = { &R.tex, &R.logo, &R.shape, &R.fill, &R.shadow, &R.rim, &R.down, &R.up, &R.glass, &R.sheen };
         for (size_t i = 0; i < sizeof progs / sizeof *progs; i++) {
             if (progs[i]->id) {
                 gl.DeleteProgram(progs[i]->id);
@@ -859,7 +864,10 @@ void r_fill(Uint8 r, Uint8 g, Uint8 b, Uint8 a)
 {
     /* past the edges by more than the pixel orbit moves things: shifted with everything else, an
      * exact fill left a strip at one edge where the next row of tiles showed through the black */
-    r_shape(-16, -16, (float)R.lw + 32, (float)R.lh + 32, 0, r, g, b, a, 0, 1, 1);
+    if (!a || noting(9, NULL, (float[]){ r, g, b, a }, 4)) return;
+    use(&R.fill);
+    gl.Uniform4f(R.fill.color, r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
+    quad(&R.fill, -16, -16, (float)R.lw + 32, (float)R.lh + 32);
 }
 
 /* ------------------------------------------------------------------ backdrop + glass */

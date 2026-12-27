@@ -8,49 +8,72 @@
 
 #include "home.h"
 
-/* the most (or least) of v within 2 px, across then down: out (tmp is scratch) */
-static void spread(const unsigned short *v, unsigned short *tmp, unsigned short *out, int w, int h, int most)
-{
-    for (int pass = 0; pass < 2; pass++) {
-        const unsigned short *from = pass ? tmp : v;
-        unsigned short *to = pass ? out : tmp;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                int at = pass ? y : x, len = pass ? h : w, step = pass ? w : 1;
-                unsigned short r = from[y * w + x];
-                for (int d = at > 2 ? -2 : -at; d <= 2 && at + d < len; d++) {
-                    unsigned short u = from[y * w + x + d * step];
-                    r = most ? (u > r ? u : r) : (u < r ? u : r);
-                }
-                to[y * w + x] = r;
-            }
-    }
-}
-
-enum { BLUR_R = 7, BLUR_PASSES = 3 };
-
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-/* one box blur of radius BLUR_R along a line of n pixels, step floats apart (3 channels each), the line's
- * ends held: each sum is carried from the one before (the window's newest pixel in, its oldest out) */
-static void box_line(const float *src, float *dst, int n, int step)
+static inline unsigned short pick(unsigned short a, unsigned short b, int most)
 {
-    for (int c = 0; c < 3; c++) {
-        double sum = 0;
-        for (int k = -BLUR_R; k <= BLUR_R; k++) sum += src[clampi(k, 0, n - 1) * step + c];
-        for (int i = 0; i < n; i++) {
-            dst[i * step + c] = (float)(sum / (2 * BLUR_R + 1));
-            sum += src[clampi(i + BLUR_R + 1, 0, n - 1) * step + c] - src[clampi(i - BLUR_R, 0, n - 1) * step + c];
+    return most ? (a > b ? a : b) : (a < b ? a : b);
+}
+
+/* Repeating the edge can't change a minimum or maximum. Only handle boundaries
+ * at the ends of a row, and select the five input rows once per output row. */
+static inline unsigned short pick5(unsigned short a, unsigned short b, unsigned short c,
+                                   unsigned short d, unsigned short e, int most)
+{
+    return pick(pick(pick(a, b, most), pick(d, e, most), most), c, most);
+}
+
+static inline void spread(const unsigned short *v, unsigned short *tmp, unsigned short *out, int w, int h, int most)
+{
+    for (int y = 0; y < h; y++) {
+        const unsigned short *row = v + y * w;
+        unsigned short *dst = tmp + y * w;
+        for (int x = 0; x < w; x++) {
+            if (x >= 2 && x < w - 2)
+                dst[x] = pick5(row[x-2], row[x-1], row[x], row[x+1], row[x+2], most);
+            else
+                dst[x] = pick5(row[clampi(x-2, 0, w-1)], row[clampi(x-1, 0, w-1)], row[x],
+                               row[clampi(x+1, 0, w-1)], row[clampi(x+2, 0, w-1)], most);
         }
+    }
+    for (int y = 0; y < h; y++) {
+        const unsigned short *a = tmp + clampi(y-2, 0, h-1) * w, *b = tmp + clampi(y-1, 0, h-1) * w;
+        const unsigned short *d = tmp + clampi(y+1, 0, h-1) * w, *e = tmp + clampi(y+2, 0, h-1) * w;
+        for (int x = 0; x < w; x++) out[y*w+x] = pick5(a[x], b[x], tmp[y*w+x], d[x], e[x], most);
     }
 }
 
-/* box blurs across then down, BLUR_PASSES times (close to a Gaussian): f in place (t is scratch) */
+enum { BLUR_R = 7, BLUR_PASSES = 3, STRIDE = 3 * COVER_W };
+
+/* Keep the same float differences and double running sums, visiting memory
+ * in row order in both passes. RGB share the same two window edges. */
 void cover_blur(float *f, float *t)
 {
     for (int pass = 0; pass < BLUR_PASSES; pass++) {
-        for (int y = 0; y < COVER_H; y++) box_line(f + y * COVER_W * 3, t + y * COVER_W * 3, COVER_W, 3);
-        for (int x = 0; x < COVER_W; x++) box_line(t + x * 3, f + x * 3, COVER_H, COVER_W * 3);
+        for (int y = 0; y < COVER_H; y++) {
+            const float *row = f + y * STRIDE;
+            double sum[3] = { 0 };
+            for (int k = -BLUR_R; k <= BLUR_R; k++)
+                for (int c = 0; c < 3; c++) sum[c] += row[3 * clampi(k, 0, COVER_W - 1) + c];
+            for (int x = 0; x < COVER_W; x++) {
+                int add = 3 * clampi(x + BLUR_R + 1, 0, COVER_W - 1), sub = 3 * clampi(x - BLUR_R, 0, COVER_W - 1);
+                for (int c = 0; c < 3; c++) {
+                    t[y * STRIDE + 3*x + c] = (float)(sum[c] / (2 * BLUR_R + 1));
+                    sum[c] += row[add+c] - row[sub+c];
+                }
+            }
+        }
+        double sums[STRIDE] = { 0 };
+        for (int k = -BLUR_R; k <= BLUR_R; k++)
+            for (int i = 0; i < STRIDE; i++) sums[i] += t[clampi(k, 0, COVER_H - 1) * STRIDE + i];
+        for (int y = 0; y < COVER_H; y++) {
+            const float *add = t + clampi(y + BLUR_R + 1, 0, COVER_H - 1) * STRIDE;
+            const float *sub = t + clampi(y - BLUR_R, 0, COVER_H - 1) * STRIDE;
+            for (int i = 0; i < STRIDE; i++) {
+                f[y * STRIDE + i] = (float)(sums[i] / (2 * BLUR_R + 1));
+                sums[i] += add[i] - sub[i];
+            }
+        }
     }
 }
 
@@ -62,12 +85,13 @@ static int cover_base(const unsigned char *px, int w, int h, const unsigned char
     float *t = malloc(sizeof(float) * COVER_W * COVER_H * 3);
     if (!t) return 0;
     float sc = fmaxf((float)COVER_W / w, (float)COVER_H / h);
+    int sx[COVER_W];
+    for (int x = 0; x < COVER_W; x++)
+        sx[x] = clampi((int)((x + 0.5f - COVER_W / 2.0f) / sc + w / 2.0f), 0, w - 1);
     for (int y = 0; y < COVER_H; y++) {
+        int sy = clampi((int)((y + 0.5f - COVER_H / 2.0f) / sc + h / 2.0f), 0, h - 1);
         for (int x = 0; x < COVER_W; x++) {
-            int sx = (int)((x + 0.5f - COVER_W / 2.0f) / sc + w / 2.0f), sy = (int)((y + 0.5f - COVER_H / 2.0f) / sc + h / 2.0f);
-            sx = sx < 0 ? 0 : sx >= w ? w - 1 : sx;
-            sy = sy < 0 ? 0 : sy >= h ? h - 1 : sy;
-            const unsigned char *p = px + ((size_t)sy * w + sx) * 4;
+            const unsigned char *p = px + ((size_t)sy * w + sx[x]) * 4;
             float al = p[3] / 255.0f;
             for (int c = 0; c < 3; c++) f[(y * COVER_W + x) * 3 + c] = p[c] * al + col[c] * (1 - al);
         }
@@ -166,11 +190,16 @@ IconPrep *icon_prepare(const unsigned char *px, int w, int h)
         float alpha = p[3], d = 0, plain;
         memcpy(q, p, 3);
         if (dist && key) {
-            float nn = ink_near[i], logo = bg_near[i] >= 24 ? 1 : nn > 24 ? fminf(1, fmaxf(0, (dist[i] - 12) / (nn - 12))) : 0;
+            /* Both smoothing factors are zero, including the plain key. */
+            if (ink_near[i] <= 24) {
+                q[3] = key[i] = 0;
+                continue;
+            }
+            float nn = ink_near[i], logo = bg_near[i] >= 24 ? 1 : fminf(1, fmaxf(0, (dist[i] - 12) / (nn - 12)));
             d = dist[i];
             key[i] = (unsigned char)(alpha * smooth01(24, 72, d));
             alpha *= logo * smooth01(24, 72, nn);
-            if (logo > 0.02f)
+            if (logo > 0.02f && logo < 1)
                 for (int c = 0; c < 3; c++) q[c] = (unsigned char)fmin(255, fmax(0, m[c] + (p[c] - m[c]) / logo + 0.5));
         } else if (mode == SOLID) { /* (no memory for that: a plain key) */
             d = fabsf(p[0] - (float)m[0]) + fabsf(p[1] - (float)m[1]) + fabsf(p[2] - (float)m[2]);
