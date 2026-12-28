@@ -19,11 +19,17 @@ void update_clock(void)
     struct tm lt;
     if (!localtime_r(&now, &lt)) return;
     int m = lt.tm_hour * 60 + lt.tm_min;
-    if (m == S.clock_min && S.clock_tex) return;
-    char buf[48];
+    if (!S.date_style && m == S.clock_min && S.clock_tex) return;
+    char buf[128];
     int h12 = lt.tm_hour % 12 ? lt.tm_hour % 12 : 12;
     if (S.clock24) snprintf(buf, sizeof buf, "%02d:%02d", lt.tm_hour, lt.tm_min);
     else text_fmt(buf, sizeof buf, "%d:%02d %s", h12, lt.tm_min, lt.tm_hour < 12 ? T("AM") : T("PM"));
+    if (S.date_style) {
+        char date[64],clock[48];
+        personal_date(date,sizeof date,lt.tm_year+1900,lt.tm_mon+1,lt.tm_mday,lt.tm_wday,S.date_style);
+        text_fmt(clock,sizeof clock,"%s",buf);
+        text_fmt(buf,sizeof buf,"%s   ·   %s",date,clock);
+    }
     tex_free(&S.clock_tex);
     S.clock_tex = text_render(S.f_semi, S.large_text ? 29 + 5 * S.large_text : HEADING_PX, buf, 0, &S.clock_w, &S.clock_h);
     S.clock_min = m;
@@ -42,7 +48,7 @@ void home_texts(void)
         tex_free(&S.rail_hint);
         S.rail_hint = text_render(S.f_medium, HINT_PX, words, RAIL_TEXT_MAX_W, &S.rail_hint_w, &S.rail_hint_h);
     }
-    static const char *const top_hints[TOP_COUNT] = { TN("OK opens Control Center  \xC2\xB7  Down returns to your apps") };
+    static const char *const top_hints[TOP_COUNT] = { TN("OK opens Control Center  \xC2\xB7  Down returns to your apps"), TN("OK opens the forecast") };
     for (int i = 0; i < TOP_COUNT; i++) {
         tex_free(&S.top_hint[i]);
         S.top_hint[i] = text_render(S.f_medium, HINT_PX, T(top_hints[i]), RAIL_TEXT_MAX_W, &S.top_hw[i], &S.top_hh[i]);
@@ -170,6 +176,11 @@ static int draw_face(App *a, float x, float y, float w, float h, float rad, floa
     if (!a->logo_tex) return 0;
     if (glassy && backdrop) return 1; /* glass would refract its own logo, as a halo */
     float lw = a->logo_w * lk, lh = a->logo_h * lk, lx = x + (w - lw) / 2, ly = y + (h - lh) / 2, lr = a->logo_r * lk;
+    if (look==LOOK_CLEAR && a->twitch) {
+        /* Retain the original purple and white instead of collapsing both to one mask. */
+        r_image(a->logo_tex,lx,ly,lw,lh,255,255,255,alpha,lr);
+        return 1;
+    }
     if (look == LOOK_DEFAULT || (look == LOOK_DARK && lr > 0)) { /* a picture keeps its colours */
         r_image(a->logo_tex, lx, ly, lw, lh, 255, 255, 255, alpha, lr);
     } else if (look == LOOK_DARK) {
@@ -246,6 +257,7 @@ void preview_tile(int index, int look, float x, float y, float w, float h, Uint8
 static void draw_clock(Uint8 alpha, int backdrop)
 {
     if (!alpha) return;
+    weather_draw(alpha, backdrop);
     float k = S.top_s[TOP_SETTINGS], g = fminf(fmaxf(k, 0), 1), sc = 1 + 0.08f * k;
     float w0 = top_w(), pw = w0 * sc, ph = BAR * sc, cx = top_x() + w0 / 2, cy = TOP_Y + BAR / 2.0f;
     if (k > 0.01f) {
@@ -264,7 +276,7 @@ static void draw_clock(Uint8 alpha, int backdrop)
     panel(backdrop, px, y, plate, ph, ph / 2, 1, k, alpha / 255.0f * (1 - o));
     if (g > 0.01f) /* focused: an opaque white platter with dark contents, like the sheet buttons */
         r_shape(px, y, plate, ph, ph / 2, 245, 245, 247, (Uint8)(alpha * g), 0, 1, 1);
-    if (S.strong_focus && S.zone == ZONE_TOP && !S.cc.open && !backdrop)
+    if (S.strong_focus && S.zone == ZONE_TOP && S.top_index==TOP_SETTINGS && !S.cc.open && !backdrop)
         r_shape(px - 9, y - 9, plate + 18, ph + 18, ph / 2 + 9, 255, 255, 255, alpha, 5, 1, 1);
     Uint8 tc = (Uint8)(255 - 227 * g); /* the time stays its own size, so it stays sharp */
     r_image(S.clock_tex, time_x, cy - S.clock_h / 2.0f, S.clock_w, S.clock_h, tc, tc, (Uint8)(255 - 225 * g),

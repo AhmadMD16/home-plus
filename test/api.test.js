@@ -144,6 +144,12 @@ test('api: an HDMI input webOS lists as an app says where in the list it is, for
     assert.ok(hdmi[0].input && hdmi[0].listed);
     assert.ok(ids.includes('com.webos.app.hdmi2'));
     assert.equal(hdmi[0].place, ids.indexOf('com.webos.app.hdmi2'));
+    for (const alias of ['Speldator','']) {
+      await s.call('POST','/api/prefs',{body:{hdmi2:alias}});
+      const port=(await s.call('GET','/api/apps')).json.apps.find(v=>v.id===hdmi[0].id);
+      assert.equal(port.title,alias || hdmi[0].title);
+      assert.equal(port.place,hdmi[0].place);
+    }
   } finally {
     await s.stop();
     fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 });
@@ -490,4 +496,52 @@ test('api: persisted key-token works immediately at startup and readBody preserv
     await s.stop();
     fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+test('weather: consent, authenticated searches, bounded city coordinates and persistence', async () => {
+  const post = (weather) => call('POST', '/api/prefs', { body: { weather } });
+  const forecast = () => call('GET', '/api/weather/now');
+  const search = (query, auth = true) => call('POST', '/api/weather/search', { body: { query }, auth });
+  assert.equal((await forecast()).status, 400);
+  assert.equal((await search('JÖ', false)).status, 403);
+  assert.equal((await search('')).status, 400);
+  assert.equal((await search('x'.repeat(97))).status, 400);
+  const city = (await search('JÖ')).json.results[0];
+  assert.equal(city.name, 'Jönköping');
+  await post({ ...city, enabled: true, latitude: 91 });
+  assert.equal((await forecast()).status, 400);
+  await post({ ...city, enabled: true });
+  assert.equal((await forecast()).json.current.temperature_2m, -2.1);
+  await post({ ...city, enabled: false });
+  assert.equal((await forecast()).status, 400);
+  assert.equal((await call('GET', '/api/prefs')).json.weather.name, city.name);
+});
+
+test('portable backup is allowlisted, atomic and preserves unrelated preferences',async()=>{
+  const cfg=path.join(dir,'config','config.json');
+  const read=()=>JSON.parse(fs.readFileSync(cfg));
+  const file=path.join(dir,'config','homeplus-backup.json');
+  const save=(operation)=>call('POST','/api/backup',{body:{operation}});
+  await call('POST','/api/prefs',{body:{wrapApps:true,dateStyle:2,hdmi2:'Speldator',password:'NEVER',token:'NEVER',
+    weather:{enabled:true,name:'Jönköping',latitude:57.78,longitude:14.16,secret:'NEVER'}}});
+  await call('POST','/api/layout',{body:{order:['netflix'],hidden:['browser']}});
+  const old=read();
+  assert.equal((await save('export')).status,200);
+  const bytes=fs.readFileSync(file,'utf8');
+  assert(!bytes.includes('NEVER'));
+  assert(!bytes.includes('stremioAuthKey'));
+  assert.equal(JSON.parse(bytes).prefs.hdmi2,'Speldator');
+  await call('POST','/api/prefs',{body:{wrapApps:false,dateStyle:0}});
+  const before=read();
+  fs.writeFileSync(file,JSON.stringify({...JSON.parse(bytes),homeOverride:true}));
+  assert.equal((await save('restore')).status,400);
+  assert.deepEqual(read(),before);
+  fs.writeFileSync(file,bytes);
+  assert.equal((await save('restore')).status,200);
+  const after=read();
+  assert.equal(after.prefs.wrapApps,true);
+  assert.equal(after.prefs.dateStyle,2);
+  assert.equal(after.prefs.password,'NEVER');
+  assert.equal(after.stremioAuthKey,old.stremioAuthKey);
+  assert.deepEqual(after.layout,old.layout);
 });

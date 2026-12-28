@@ -6,6 +6,8 @@
 
 void sheet_close(void)
 {
+    if (S.sheet.page == PAGE_FORECAST) forecast_clear();
+    if (S.sheet.page == PAGE_CITY) weather_clear_keys();
     design_clear();
     if (S.sheet_big || S.sheet.page == PAGE_SIGNIN) S.signin_gen++; /* a sign-in's code goes: that sign-in is over here (accounts.c) */
     tex_free(&S.sheet.title);
@@ -29,6 +31,7 @@ void sheet_close(void)
         memset(&S.sheet.it[i], 0, sizeof S.sheet.it[i]);
     }
     S.sheet.open = 0;
+    S.sheet.folding = 0;
     S.sheet.n = 0;
     S.sheet.page = S.sheet.parent = S.sheet.parent_index = S.sheet.wide = S.sheet.code = 0;
 }
@@ -36,6 +39,11 @@ void sheet_close(void)
 /* Closes the sheet the way it opened: its glass shrinks back into the button. */
 void sheet_dismiss(void)
 {
+    if (S.sheet.page == PAGE_FORECAST) {
+        if (!S.reduce_motion && S.weather_width && S.sheet.t > 0) S.sheet.folding = 1;
+        else sheet_close();
+        return;
+    }
     if (S.sheet.open && S.sheet.pw > 0 && !S.reduce_motion) {
         S.ghost.on = 1;
         S.ghost.t = S.sheet.t > 1 ? 1 : S.sheet.t;
@@ -161,7 +169,7 @@ static float sheet_body_h(void)
 
 float sheet_head(void)
 {
-    return PAD + S.sheet.th + 24 + sheet_body_h() + (S.sheet_qr_s ? S.sheet_qr_s + 24 : 0) + (S.sheet_big ? S.sheet_big_h + 24 : 0) +
+    return (S.sheet.page==PAGE_FORECAST ? 300 : 0) + PAD + S.sheet.th + 24 + sheet_body_h() + (S.sheet_qr_s ? S.sheet_qr_s + 24 : 0) + (S.sheet_big ? S.sheet_big_h + 24 : 0) +
            (S.sheet.code ? CODE_BOX_H + 24 : 0);
 }
 
@@ -180,6 +188,7 @@ static void draw_row(const SheetItem *it, int focused, float bx, float y, float 
 {
     static const Uint8 RED[2][3] = { { RED_ON_GLASS }, { RED_ON_WHITE } };
     Uint8 a = (Uint8)(ca * k);
+    if (it->act == ACT_WEATHER_KEY) { weather_keys(it->arg, bx, y, bw, focused, a); return; }
     if (it->keypad) { /* the code sheet's keys (origin.c) */
         draw_keypad(bx, y, bw, focused, a);
         return;
@@ -413,6 +422,10 @@ void draw_sheet(void)
     for (int i = 0; i < S.sheet.nbody; i++) if (S.sheet.bw[i] + 2 * PAD > pw) pw = S.sheet.bw[i] + 2 * PAD;
     if (S.sheet_big && S.sheet_big_w + 4 * PAD > pw) pw = S.sheet_big_w + 4 * PAD; /* a sign-in code, with room around it */
     float ph = sheet_head() + (rows + nfoot) * (BH + BGAP) - (S.sheet.n ? BGAP : 24) + PAD;
+    if (S.sheet.page == PAGE_FORECAST) {
+        forecast_draw(pw, ph);
+        return;
+    }
     if (S.sheet.split) pw = SPLIT_W, ph = SPLIT_H;
     float px = (W - pw) / 2, py = (H - ph) / 2;
     S.sheet.px = px; S.sheet.py = py; S.sheet.pw = pw; S.sheet.ph = ph; S.sheet.pr = rad;

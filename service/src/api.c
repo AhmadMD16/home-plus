@@ -3,7 +3,10 @@
  * The service runs as root, and any other app, or a web page through DNS rebinding, could reach 127.0.0.1. So only the
  * launcher may use it: each request needs this start's token, which is written into the launcher's own folder (other
  * apps are jailed and can't read it), and requests from a browser (an Origin header) or for another host are refused. */
+#include "backup.h"
 #include "state.h"
+#include "http_client.h"
+#include <math.h>
 
 #include "about.h"
 #include "js.h"
@@ -184,6 +187,21 @@ static cJSON *wallpaper_now(void)
     return o;
 }
 
+static void aliases(cJSON *items,const char *key,const char *title)
+{
+    cJSON *v,*cfg=NULL;
+    cJSON_ArrayForEach(v,items) {
+        const char *id=js_str(v,key), *prefix="com.webos.app.";
+        if (strncmp(id,prefix,strlen(prefix))) continue;
+        const char *port=id+strlen(prefix);
+        if (strncmp(port,"hdmi",4) || port[4]<'1' || port[4]>'4' || port[5]) continue;
+        if (!cfg) cfg=config_read();
+        const char *name=js_str(js_get(cfg,"prefs"),port);
+        if (*name) js_set(v,title,cJSON_CreateString(name));
+    }
+    cJSON_Delete(cfg);
+}
+
 static void on_apps(int err, const cJSON *list, const LangProblem *why, void *ctx)
 {
     if (err) {
@@ -192,6 +210,7 @@ static void on_apps(int err, const cJSON *list, const LangProblem *why, void *ct
     }
     cJSON *o = cJSON_CreateObject(), *wall = wallpaper_now();
     cJSON_AddItemToObject(o, "apps", cJSON_Duplicate(list, 1));
+    aliases(cJSON_GetObjectItem(o,"apps"),"id","title");
     cJSON_AddStringToObject(o, "wallpaper", js_str(wall, "path"));
     if (js_get(wall, "album")) cJSON_AddStringToObject(o, "wallpaperAlbum", js_str(wall, "album"));
     cJSON_Delete(wall);
@@ -236,6 +255,7 @@ static void overlay(HttpReq *req, const cJSON *body)
 
 static void on_control_state(cJSON *state, const char *err, void *ctx)
 {
+    aliases(cJSON_GetObjectItem(state,"inputs"),"appId","label");
     on_json_or_text(state, err, ctx);
 }
 
@@ -620,6 +640,19 @@ static void trakt_out(HttpReq *req, const cJSON *body)
     shelf_forget();
 }
 
+static void channels(HttpReq *req,const cJSON *body)
+{
+    reply(req,200,youtube_channels(S.youtube));
+}
+
+static void backup(HttpReq *req,const cJSON *body)
+{
+    const char *op=js_str(body,"operation");
+    if (strcmp(op,"export") && strcmp(op,"restore")) { refuse(req,400,"unknown operation"); return; }
+    if (!backup_run(!strcmp(op,"restore"))) { refuse(req,400,"backup failed"); return; }
+    reply(req,200,cJSON_CreateObject());
+}
+
 static void youtube_now(HttpReq *req, const cJSON *body)
 {
     reply(req, 200, youtube_status(S.youtube));
@@ -769,6 +802,55 @@ static void prefs(HttpReq *req, const cJSON *body)
     else reply(req, 200, prefs_now());
 }
 
+/* Only fixed, verified HTTPS endpoints. Never use the TV's location. */
+static void weather_done(Loop *loop, HttpClientResp *resp, void *ctx)
+{
+    cJSON *o = resp->err == HTTP_OK && resp->status == 200 ? cJSON_Parse(resp->body) : NULL;
+    if (cJSON_IsObject(o) && !cJSON_IsTrue(js_get(o, "error"))) later_json(ctx, 200, o);
+    else {
+        cJSON_Delete(o);
+        later_json(ctx, 502, refusal("weather unavailable"));
+    }
+}
+
+static void weather_fetch(HttpReq *req, const char *url)
+{
+    HttpClientReq get = { .url = url, .block_local = 1, .timeout_ms = 5000,
+                          .deadline_ms = 8500, .max_body_bytes = 65536 };
+    Later *l = later(req);
+    if (!http_fetch_async(S.work, S.loop, &get, weather_done, l))
+        later_json(l, 503, refusal("weather busy"));
+}
+
+static void weather_search(HttpReq *req, const cJSON *body)
+{
+    const char *q = js_str(body, "query");
+    if (strlen(q) < 2 || strlen(q) > 96) { refuse(req, 400, "invalid query"); return; }
+    char *encoded = url_encode(q), url[512];
+    snprintf(url, sizeof url, "https://geocoding-api.open-meteo.com/v1/search?name=%s&count=6&language=%.2s&format=json",
+             encoded ? encoded : "", lang_tag());
+    free(encoded);
+    weather_fetch(req, url);
+}
+
+static void weather_now(HttpReq *req, const cJSON *body)
+{
+    cJSON *p = prefs_now();
+    const cJSON *w = js_get(p, "weather"), *lat = js_get(w, "latitude"), *lon = js_get(w, "longitude");
+    if (!cJSON_IsTrue(js_get(w, "enabled")) || !cJSON_IsNumber(lat) || !cJSON_IsNumber(lon) ||
+        !(fabs(lat->valuedouble) <= 90 && fabs(lon->valuedouble) <= 180)) {
+        cJSON_Delete(p);
+        refuse(req, 400, "weather disabled or missing city");
+        return;
+    }
+    char url[384];
+    snprintf(url, sizeof url, "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+        "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&timezone=auto&forecast_days=5",
+        lat->valuedouble, lon->valuedouble);
+    cJSON_Delete(p);
+    weather_fetch(req, url);
+}
+
 static void native_log(HttpReq *req, const cJSON *body)
 {
     char *line = js_first(js_str(body, "message"), 500);
@@ -812,6 +894,8 @@ static const Route ROUTES[] = {
     { "/api/trakt/status", 0, trakt_now },
     { "/api/trakt/link", 1, trakt_link },
     { "/api/trakt/disconnect", 1, trakt_out },
+    { "/api/youtube/channels", 0, channels },
+    { "/api/backup", 1, backup },
     { "/api/youtube/status", 0, youtube_now },
     { "/api/youtube/link", 1, youtube_link },
     { "/api/youtube/disconnect", 1, youtube_out },
@@ -820,6 +904,8 @@ static const Route ROUTES[] = {
     { "/api/layout", 0, layout },
     { "/api/language", 0, language },
     { "/api/speak", 1, speak },
+    { "/api/weather/search", 1, weather_search },
+    { "/api/weather/now", 0, weather_now },
     { "/api/prefs", 0, prefs },
     { "/api/log", 1, native_log },
 };

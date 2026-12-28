@@ -202,7 +202,7 @@ void access_speak(void)
         }
     } else if (S.zone == ZONE_RAIL && S.rail_index >= 0 && S.rail_index < S.nrail) {
         text = S.rail[S.rail_index].name;
-    } else if (S.zone == ZONE_TOP) text = T("Control Center");
+    } else if (S.zone == ZONE_TOP) text = S.top_index==TOP_WEATHER ? T("Weather") : T("Control Center");
     else if (S.zone == ZONE_INPUTS && S.input_index >= 0 && S.input_index < S.ninputs) { /* the inputs' row (inputs.c) */
         App *a = &S.apps[S.inputs[S.input_index]];
         text = a->title;
@@ -229,7 +229,7 @@ void access_speak(void)
             }
             append(speak_queued, sizeof speak_queued, text);
             if (S.sheet.open && S.sheet.index >= 0 && S.sheet.index < S.sheet.n &&
-                (page == PAGE_WELCOME || page >= PAGE_GUIDE)) {
+                (page == PAGE_WELCOME || page == PAGE_OFFER || page >= PAGE_GUIDE)) {
                 char extra[512] = "";
                 design_speech(extra, sizeof extra, entering);
                 if (*extra) {

@@ -8,6 +8,7 @@
 static int chooser(void) { return !strcmp(S.home_mode, "chooser"); }
 static int home_on(void) { return S.home_mode[0] && strcmp(S.home_mode, "off"); }
 static int welcome(void) { return S.sheet.page == PAGE_WELCOME; }
+static int offering(void) { return S.sheet.page == PAGE_OFFER || (welcome() && S.welcome == WELCOME_WEATHER); }
 static int home_choice(void) { return S.sheet.page == PAGE_HOME_CHOICE || (welcome() && S.welcome == WELCOME_HOME); }
 
 void design_page(int page, int index)
@@ -144,7 +145,7 @@ int design_key(SDL_Keycode k)
         if (S.home_pending) return 1;
         if (S.welcome == WELCOME_HELLO) S.sheet.index = 1;
         else {
-            S.welcome = S.welcome == WELCOME_TILES ? WELCOME_HOME : WELCOME_HELLO;
+            S.welcome = S.welcome == WELCOME_TILES ? WELCOME_WEATHER : S.welcome == WELCOME_WEATHER ? WELCOME_HOME : WELCOME_HELLO;
             welcome_page(0);
         }
         return 1;
@@ -171,6 +172,7 @@ int design_key(SDL_Keycode k)
 typedef struct { int x, y, w, h; } Box;
 static Box rect(int i)
 {
+    if (offering()) return (Box){590, 558 + i * 120, 740, 96};
     if (home_choice()) return (Box){184, 505 + 148 * i, 865, 128};
     if (S.sheet.page == PAGE_GUIDE) return (Box){820, 442 + 100 * i, 840, 86};
     if (S.sheet.page == PAGE_PRESETS) return (Box){232, 366 + 95 * i, 610, 86};
@@ -341,7 +343,7 @@ static int button(Box b, int active, int rad)
 
 static void step(int n)
 {
-    for (int i = 0, x = 915; i < 3; i++) {
+    for (int i = 0, x = 903; i < 4; i++) {
         int w = i == n ? 38 : 12;
         r_shape(x,1000,w,12,6,255,255,255,i == n ? 255 : 95,0,1,1);
         x += w + 13;
@@ -382,7 +384,7 @@ static void hello(void)
     if (!art) art = png("assets", "welcome");
     r_image(art,878,145,164,164,255,255,255,255,36);
     label(T("Welcome to Home+"),960,392,1520,86,1,255);
-    label(T("Set up your home screen in two quick steps."),960,484,1530,35,1,226);
+    label(T("Set up your home screen in three quick steps."),960,484,1530,35,1,226);
     for (int i = 0; i < S.sheet.n; i++) {
         Box b = rect(i);
         int c = button(b, i == S.sheet.index, b.h/2), y = b.y+b.h/2;
@@ -443,7 +445,7 @@ static void looks(void)
     r_shape(48,758,1824,228,53,0,0,0,175,0,1,1);
     r_shape(48,758,1824,228,53,255,255,255,48,2,1,1);
     for (int j = 0; j < 6; j++) preview_tile(j,S.preview_look,90+298*j,796,248,150,255);
-    step(2);
+    step(3);
 }
 
 static void trial(void)
@@ -565,9 +567,10 @@ static Preview preview(int k)
 void design_speech(char *line, size_t cap, int entering)
 {
     int i = S.sheet.index;
-    if (home_choice()) append(line,cap,home_about(i));
+    if (offering() && entering) append(line,cap,T("Choose a city to see the weather beside the clock."));
+    else if (home_choice()) append(line,cap,home_about(i));
     else if (welcome() && S.welcome == WELCOME_HELLO && entering)
-        append(line,cap,T("Set up your home screen in two quick steps."));
+        append(line,cap,T("Set up your home screen in three quick steps."));
     else if (welcome() && S.welcome == WELCOME_TILES && entering)
         append(line,cap,T("Use the arrows to preview your app tiles."));
     else if (S.sheet.page == PAGE_TRIAL && entering) {
@@ -654,7 +657,20 @@ int design_draw(void)
         r_backdrop_image(1,255,96);
         r_fill(3,7,16,98);
     }
-    if (home_choice()) home();
+    if (offering()) {
+        weather_icon(960, 208, 184, 255, 2, 1);
+        label(S.sheet.heading,960,364,1640,72,1,255);
+        label_wrap(T("Choose a city to see the weather beside the clock."),960,460,1500,35,46,2,1,232);
+        for (int i = 0; i < 2; i++) {
+            Box b = rect(i);
+            int c = button(b,i == S.sheet.index,48);
+            label(S.sheet.it[i].spoken,960,b.y+48,674,34,1,c);
+        }
+        label(T("Change this anytime in Settings → General → Weather."),960,842,1610,28,1,232);
+        label(T("Open-Meteo receives your search and the selected city’s coordinates."),960,902,1700,24,1,204);
+        if (welcome()) step(2);
+    }
+    else if (home_choice()) home();
     else if (S.sheet.page == PAGE_TRIAL) trial();
     else if (S.welcome == WELCOME_HELLO) hello();
     else looks();

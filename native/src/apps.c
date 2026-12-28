@@ -119,6 +119,7 @@ static void read_app(App *a, cJSON *v)
 {
     snprintf(a->id, sizeof a->id, "%s", jstr(v, "id"));
     text_fmt(a->title, sizeof a->title, "%s", jstr(v, "title"));
+    a->twitch=contains_ci(a->id,"twitch") || contains_ci(a->title,"twitch");
     snprintf(a->icon, sizeof a->icon, "%s", jstr(v, "icon"));
     snprintf(a->art, sizeof a->art, "%s", jstr(v, "art"));
     a->has_col = parse_hex(jstr(v, "color"), a->col);
@@ -296,7 +297,8 @@ void request_icons(void)
         asked[i] = 1;
         int d = k < S.nitems ? abs(k / COLS - row) : 99;
         S.apps[i].icon_state = 1;
-        net_get_image(S.apps[i].icon, TAG_ICON, i, S.generation, 1, ICON_FIT, ICON_FIT, d <= 1 ? PRIO_NOW : d <= 3 ? PRIO_SOON : PRIO_LATER);
+        int fit=contains_ci(S.apps[i].id,"netflix") ? 512 : ICON_FIT;
+        net_get_image(S.apps[i].icon, TAG_ICON, i, S.generation, 1, fit, fit, d <= 1 ? PRIO_NOW : d <= 3 ? PRIO_SOON : PRIO_LATER);
     }
 }
 

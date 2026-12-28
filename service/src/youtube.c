@@ -399,6 +399,7 @@ typedef struct {
 typedef struct {
     char id[16];
     char *title;
+    char channel_id[32];
     char *channel;
     char *description;
     int seconds;
@@ -452,6 +453,7 @@ struct YouTube {
     uint64_t sign_in;
 
     int64_t subs_at;
+    cJSON *subs_names;
     char **subs_ids;
     size_t subs_count;
 
@@ -533,6 +535,7 @@ static void pending_free(PendingAuth *p)
 static void subs_clear(YouTube *yt)
 {
     for (size_t i = 0; i < yt->subs_count; i++) free(yt->subs_ids[i]);
+    cJSON_Delete(yt->subs_names); yt->subs_names=NULL;
     free(yt->subs_ids);
     yt->subs_ids = NULL;
     yt->subs_count = 0;
@@ -1068,6 +1071,7 @@ typedef struct {
     char id[16];
     int64_t at;
     int is_long;
+    int preferred;
     size_t chan; /* which subscription it came from */
 } CandVideo;
 
@@ -1077,6 +1081,7 @@ struct FeedJob {
     int cost;
 
     /* subscriptions stage */
+    cJSON *names;
     char **chan_ids;
     size_t chan_count;
     size_t chan_cap;
@@ -1101,6 +1106,7 @@ static void feed_job_free(FeedJob *fj)
 {
     if (!fj) return;
     for (size_t i = 0; i < fj->chan_count; i++) free(fj->chan_ids[i]);
+    cJSON_Delete(fj->names);
     free(fj->chan_ids);
     free(fj->next_page);
     free(fj->err_msg);
@@ -1211,6 +1217,7 @@ static void on_videos_done(cJSON *json, int status, const char *reason, const ch
         if (seconds <= (c->is_long ? YT_SHORT_S : YT_MAYBE_SHORT_S)) continue;
 
         snprintf(out[nout].id, sizeof out[nout].id, "%s", c->id);
+        snprintf(out[nout].channel_id,sizeof out[nout].channel_id,"%s",fj->chan_ids[c->chan]);
         out[nout].title = js_text(cJSON_GetObjectItemCaseSensitive(sn, "title"));
         out[nout].channel = js_text(cJSON_GetObjectItemCaseSensitive(sn, "channelTitle"));
         out[nout].description = js_text(cJSON_GetObjectItemCaseSensitive(sn, "description"));
@@ -1233,8 +1240,33 @@ static int cmp_cand_chan(const void *pa, const void *pb)
 static int cmp_cand_at_desc(const void *pa, const void *pb)
 {
     const CandVideo *a = pa, *b = pb;
+    if (a->preferred!=b->preferred) return b->preferred-a->preferred;
     if (b->at != a->at) return b->at > a->at ? 1 : -1;
     return 0;
+}
+
+static int priority(const cJSON *cfg,const char *id)
+{
+    const cJSON *v;
+    cJSON_ArrayForEach(v,js_get(js_get(cfg,"prefs"),"ytPriority"))
+        if (cJSON_IsString(v) && !strcmp(v->valuestring,id)) return 1;
+    return 0;
+}
+
+/* Return only the cached subscriptions. No refresh or quota use on opening Settings. */
+cJSON *youtube_channels(YouTube *yt)
+{
+    cJSON *a=cJSON_CreateArray(),*cfg=yt_read_cfg(yt);
+    if (*js_str(cfg,"youtubeAccess")) for (size_t i=0;i<yt->subs_count;i++) {
+        const char *id=yt->subs_ids[i], *name=js_str(yt->subs_names,id);
+        cJSON *row=cJSON_CreateObject();
+        cJSON_AddStringToObject(row,"id",id);
+        cJSON_AddStringToObject(row,"name",*name ? name : id);
+        cJSON_AddBoolToObject(row,"selected",priority(cfg,id));
+        cJSON_AddItemToArray(a,row);
+    }
+    cJSON_Delete(cfg);
+    return a;
 }
 
 static void start_videos_stage(FeedJob *fj)
@@ -1254,6 +1286,11 @@ static void start_videos_stage(FeedJob *fj)
         return;
     }
     if (fj->cand_count > 1) {
+        cJSON *cfg=yt_read_cfg(fj->yt);
+        int fav[YT_MAX_CHANNELS]={0};
+        for (size_t j=0;j<fj->chan_count && j<YT_MAX_CHANNELS;j++) fav[j]=priority(cfg,fj->chan_ids[j]);
+        for (size_t i=0;i<fj->cand_count;i++) fj->cands[i].preferred=fav[fj->cands[i].chan];
+        cJSON_Delete(cfg);
         stable_sort(fj->cands, fj->cand_count, sizeof *fj->cands, cmp_cand_at_desc);
     }
     size_t top = fj->cand_count < 50 ? fj->cand_count : 50;
@@ -1423,6 +1460,8 @@ static void on_subs_page_done(cJSON *json, int status, const char *reason, const
             fj->chan_ids = arr;
             fj->chan_cap = nc;
         }
+        if (!fj->names) fj->names=cJSON_CreateObject();
+        cJSON_AddStringToObject(fj->names,cid,js_str(sn,"title"));
         fj->chan_ids[fj->chan_count++] = strdup(cid);
     }
 
@@ -1452,6 +1491,7 @@ static void on_subs_page_done(cJSON *json, int status, const char *reason, const
         for (size_t i = 0; i < fj->chan_count; i++) yt->subs_ids[i] = strdup(fj->chan_ids[i]);
         yt->subs_count = fj->chan_count;
     }
+    yt->subs_names=fj->names; fj->names=NULL;
     yt->subs_at = clock_now_ms();
 
     pump_channels(fj);
@@ -1898,14 +1938,28 @@ static cJSON *build_featured_shelf(YouTube *yt)
     cJSON *cfg = yt_read_cfg(yt);
     const char *acc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cfg, "youtubeAccess"));
     int signed_in = acc && acc[0];
+    int order[YT_MAX_ITEMS],n=0;
+    /* Stable within each priority group, including after clearing a favourite.
+     * Only the cached 15 items participate. Never trigger a quota refresh here. */
+    int fav[YT_MAX_ITEMS];
+    for (size_t j=0;j<yt->feed_count && j<YT_MAX_ITEMS;j++) {
+        fav[j]=priority(cfg,yt->feed_videos[j].channel_id);
+        int k=n++;
+        while (k>0) {
+            int prev=order[k-1];
+            if (fav[prev]>fav[j] || (fav[prev]==fav[j] && yt->feed_videos[prev].at>=yt->feed_videos[j].at)) break;
+            order[k--]=prev;
+        }
+        order[k]=(int)j;
+    }
     cJSON_Delete(cfg);
 
     if (!yt->feed_valid || yt->feed_count == 0 || !signed_in) return NULL;
 
     int64_t now = clock_now_ms();
     cJSON *items = cJSON_CreateArray();
-    for (size_t i = 0; i < yt->feed_count; i++) {
-        const YtVideo *v = &yt->feed_videos[i];
+    for (int i = 0; i < n; i++) {
+        const YtVideo *v = &yt->feed_videos[order[i]];
         char id_str[24];
         snprintf(id_str, sizeof id_str, "yt:%s", v->id);
         char *name = yt_fit(v->title, 190);

@@ -12,6 +12,7 @@
  *   updates.c   release notices                             language.c the language in use, and a change of it
  *   setup.c     first run                                   accounts.c signing in (Stremio, Jellyfin, Plex, Trakt, YouTube)
  *   input.c     keys, the pointer, focus                    idle.c     the idle wait, OLED care, offscreen
+ *   weather.c   optional weather, first-run choice and city search
  *   draw.c      shared drawing, the home screen             tiles.c    an icon's logo and cover
  *   util.c      small helpers                               perf.c     frame timing (off unless asked)
  *   origin.c    Stremio Origin: pairing, for its titles from their start
@@ -68,7 +69,7 @@
 #define ROW_H (GRID_H + (S.show_names ? 100 + 8 * S.large_text : 80))            /* the next row peeks out under the dock; labels sit in the gap */
 #define FOCUS_SCALE 1.20f
 #define LONG_PRESS_MS 650
-#define ROTATE_MS 10000                /* the Top Shelf carousel turns to its next title */
+#define ROTATE_MS (S.fast_shelf ? 5000 : 10000)                /* the Top Shelf carousel turns to its next title */
 #define PAGE_WAIT_MS 1200              /* the longest the Top Shelf waits for a page's picture */
 #define SKEL_MS 250                    /* a wait longer than this shows placeholders (a skeleton) */
 #define BACK_MS 700                    /* back from another app, the home screen comes into focus */
@@ -140,6 +141,7 @@ enum { TAG_APPS = 1, TAG_LAYOUT, TAG_STREMIO, TAG_MEDIA_LINK, TAG_MEDIA_STATUS, 
        TAG_STATUS, TAG_ELEVATE, TAG_RESTART, TAG_UNINSTALL,
        TAG_PREFS, TAG_ACCESS, TAG_EVENTS, TAG_DELETED, TAG_KEYS, TAG_KEYS_STATUS, TAG_RECS, TAG_YOUTUBE_LINK, TAG_YOUTUBE_STATUS,
        TAG_SO_PAIR, TAG_SO_STATUS, TAG_SO_CODE, TAG_UPDATES, TAG_UPDATE_ACTION, TAG_LANGUAGE,
+       TAG_CHANNELS, TAG_BACKUP, TAG_MORE, TAG_HDMI, TAG_WEATHER_SEARCH, TAG_WEATHER_NOW, TAG_WEATHER_SAVE,
        TAG_WALLPAPER /* what the service says about the wallpaper */, TAG_WALL /* its picture */, TAG_WALL_NEXT /* Next Picture */ };
 
 /* Media sources: each one's Continue Watching is the Top Shelf of its own app */
@@ -188,7 +190,7 @@ typedef struct {
 /* Settings pages (a sheet's page; 0 = not a Settings page) */
 enum { PAGE_MAIN = 1, PAGE_HOME, PAGE_DISPLAY, PAGE_CC, PAGE_ACCESS, PAGE_ACCOUNTS, PAGE_TV, PAGE_ABOUT, PAGE_CONFIRM, PAGE_SIGNIN, PAGE_ICONS,
        PAGE_WELCOME, PAGE_KEYS, PAGE_GENERAL, PAGE_SO_CODE /* Stremio Origin's code, typed (origin.c) */, PAGE_UPDATES, PAGE_LANGUAGE_OFFER, PAGE_LANGUAGES,
-       PAGE_GUIDE, PAGE_ADVANCED, PAGE_TRIAL, PAGE_PRESETS, PAGE_TEXT, PAGE_FOCUS, PAGE_MOTION, PAGE_MOTOR, PAGE_AUDIO,
+       PAGE_WEATHER, PAGE_CITY, PAGE_MATCHES, PAGE_OFFER, PAGE_FORECAST, PAGE_PORTS, PAGE_BACKUP, PAGE_IMPORT, PAGE_CHANNELS, PAGE_GUIDE, PAGE_ADVANCED, PAGE_TRIAL, PAGE_PRESETS, PAGE_TEXT, PAGE_FOCUS, PAGE_MOTION, PAGE_MOTOR, PAGE_AUDIO,
        PAGE_HOME_CHOICE };
 
 /* zones: what the remote is moving through */
@@ -210,11 +212,12 @@ static const char *const LOOK_NAME[] = { TN("Default"), TN("Dark"), TN("Clear"),
 #define TINT_INDIGO 6
 /* the top bar: the clock capsule, with Settings in the circle at its end (Recents is
  * Back on the first app, or Red; Inputs are the remote's Input key) */
-enum { TOP_SETTINGS, TOP_COUNT };
+enum { TOP_SETTINGS, TOP_WEATHER, TOP_COUNT };
 #define MAX_RUNNING 32
 #define MAX_SYS 16
 
 typedef struct {
+    int twitch;
     char id[ID_LEN], title[ID_LEN], icon[ID_LEN + 16], art[ID_LEN + 16];
     Uint8 col[3];
     int has_col, fullbleed;
@@ -270,7 +273,7 @@ typedef enum { ACT_NONE, ACT_MOVE, ACT_FRONT, ACT_HIDE, ACT_DELETE_ASK, ACT_DELE
                ACT_CC_EDIT, ACT_CC_ADD, ACT_CC_SIZE, ACT_CC_REMOVE, ACT_CC_RESET, ACT_HOME_CHOOSER, ACT_RECS,
                ACT_YOUTUBE_LINK, ACT_YOUTUBE_UNLINK, ACT_SO_PAIR, ACT_SO_DIGIT, ACT_SO_CANCEL, ACT_SO_FORGET,
                ACT_ABOUT_CODE, ACT_ABOUT_NOTICES, ACT_LANGUAGES, ACT_LANGUAGE, ACT_LANGUAGE_OFFER, ACT_LANGUAGE_REPORT, ACT_DESIGN, ACT_ACCESS_STEP, ACT_PRESET,
-               ACT_TRIAL, ACT_GUIDE, ACT_FINISH_LOOK, ACT_REMOTE_RESET, ACT_WALLPAPER, ACT_WALL_EVERY, ACT_ARTLESS } Action;
+               ACT_TRIAL, ACT_GUIDE, ACT_FINISH_LOOK, ACT_REMOTE_RESET, ACT_WRAP, ACT_DATE, ACT_LOOP, ACT_SAVER, ACT_MORE, ACT_WEATHER, ACT_WEATHER_KEY, ACT_CITY, ACT_WALLPAPER, ACT_WALL_EVERY, ACT_ARTLESS } Action;
 
 /* First run: the service has to be running and elevated (root, via Homebrew
  * Channel) before Home+ can list apps. Each step that can fail has a screen. */
@@ -279,7 +282,7 @@ typedef enum { ACT_NONE, ACT_MOVE, ACT_FRONT, ACT_HIDE, ACT_DELETE_ASK, ACT_DELE
 enum { SETUP_CHECK, SETUP_STARTING, SETUP_ELEVATING, SETUP_RESTARTING, SETUP_NO_HBC, SETUP_DENIED,
        SETUP_FAILED, SETUP_OLD, SETUP_REMOVING, SETUP_DONE };
 /* ...then, the first time, the welcome steps (PAGE_WELCOME): a sheet each, the ones this TV has a use for */
-enum { WELCOME_HELLO, WELCOME_LANGUAGE, WELCOME_HOME, WELCOME_TILES, WELCOME_COUNT };
+enum { WELCOME_HELLO, WELCOME_LANGUAGE, WELCOME_HOME, WELCOME_WEATHER, WELCOME_TILES, WELCOME_COUNT };
 #define HBC_ELEVATE "luna://org.webosbrew.hbchannel.service/elevateService"
 #define HBC_APP "org.webosbrew.hbchannel" /* the Homebrew Channel itself: where a release is installed (updates.c) */
 #define SHEET_BODY_LINES 8 /* a sheet's words: lines at most, its paragraphs wrapped (sheet_body) */
@@ -450,6 +453,7 @@ typedef struct {
 
     struct {
         int open, index, n, tw, th;
+        int folding; /* The forecast keeps its content until it reaches the small weather pill again. */
         char heading[192]; /* spoken once on entering a page */
         int locked;           /* setup screens: Back doesn't close them */
         Tex *body[SHEET_BODY_LINES];
@@ -491,6 +495,8 @@ typedef struct {
     Uint32 trial_end, speak_due;
     int reduce_motion, reduce_transparency; /* Settings -> Accessibility (tvOS's names) */
     int clock24, orbit_off, vivid_covers;    /* Settings: 24-hour clock, no pixel shift, brand-colour covers */
+    int wrap_apps, date_style, stop_last, fast_shelf, saver, weather_width;
+    char ports[4][97];
     int shelf_still;                         /* Settings: the Top Shelf doesn't turn pages by itself */
     int shelf_details;                       /* Settings: original hint, metadata, or metadata and synopsis */
     int icon_look;                           /* Settings: how app tiles look (LOOK_*) */
@@ -901,6 +907,35 @@ void on_awake(void);
 void on_elevate(Result *r);
 void setup_retry_now(void);
 void setup_again(void);
+/* personal.c */
+void personal_action(Action a,int arg);
+void personal_page(int page,int index);
+void personal_read(cJSON *o);
+void personal_result(Result *r);
+void personal_idle(void);
+void personal_date(char *buf,size_t cap,int y,int m,int d,int dow,int style);
+void hdmi_edit(int port);
+void hdmi_save(int port,const char *name);
+#define FORECAST_BUTTON_AT .75f /* progress when Back first fits in the growing panel */
+void forecast_open(void);
+void forecast_step(float dt, int *anim);
+void forecast_draw(float width, float height);
+void forecast_clear(void);
+/* weather.c */
+void weather_offer(int first);
+void weather_page(int page, int index);
+void weather_action(Action a, int arg);
+void weather_preferences(cJSON *prefs);
+void weather_after_skip(void);
+void weather_tick(void);
+void weather_result(Result *r);
+void weather_draw(Uint8 alpha, int backdrop);
+void weather_icon(float x, float y, float size, Uint8 a, int code, int day);
+const char *weather_value(void);
+int weather_key(SDL_Keycode k);
+int weather_pointer(int row, int x, int apply);
+void weather_keys(int row, float x, float y, float w, int focused, Uint8 a);
+void weather_clear_keys(void);
 void welcome_page(int index);
 void welcome_next(void);
 void welcome_finish(void);
@@ -988,6 +1023,7 @@ void wall_action(int arg);
 /* input.c */
 float top_w(void);
 float top_x(void);
+static inline float weather_right(void) { return top_x() - 28; }
 void enter_top(int col);
 int top_down_tile(void);
 float grid_y(int i);

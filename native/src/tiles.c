@@ -16,6 +16,28 @@
  * Apps without artwork get a cover too, made from the icon. icon.c works all that
  * out as the icon arrives, off the main thread; here it goes onto the GPU. */
 
+/* Edge contrast on small, baked-in Netflix artwork. Leave flat colour and
+ * proportions untouched. Once per icon, never in the render loop. */
+static Tex *logo_texture(const App *a,const IconPrep *ip)
+{
+    int w=ip->cw,h=ip->ch;
+    if (w>256 || h>256 || w<3 || h<3 || !contains_ci(a->id,"netflix")) return r_tex(ip->crop,w,h);
+    size_t size=(size_t)w*h*4;
+    unsigned char *p=malloc(size);
+    if (!p) return r_tex(ip->crop,w,h);
+    memcpy(p,ip->crop,size);
+    for (int y=1;y<h-1;y++) for (int x=1;x<w-1;x++) {
+        int i=(y*w+x)*4;
+        const unsigned char *c=ip->crop+i;
+        int mean=(c[-1]+c[7]+c[3-w*4]+c[3+w*4]+2)/4;
+        int alpha=c[3]+(c[3]-mean)/2;
+        if (c[3] && c[3]!=255) p[i+3]=alpha<0 ? 0 : alpha>255 ? 255 : alpha;
+    }
+    Tex *t=r_tex(p,w,h);
+    free(p);
+    return t;
+}
+
 /* App a's tile from what icon_prepare made of its icon: its logo and its cover, shaded as Settings ->
  * Calm Colours says now. */
 void icon_apply(App *a, const IconPrep *ip)
@@ -24,7 +46,7 @@ void icon_apply(App *a, const IconPrep *ip)
     a->ink_span = ip->ink_span;
     a->ink_tint = (float)ip->ink_tint;
     tex_free(&a->logo_tex);
-    a->logo_tex = r_tex(ip->crop, ip->cw, ip->ch);
+    a->logo_tex = logo_texture(a,ip);
     a->logo_w = ip->logo_w;
     a->logo_h = ip->logo_h;
     a->logo_r = ip->logo_r;

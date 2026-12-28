@@ -2043,6 +2043,14 @@ static void act(Control *ctrl, const char *action, const cJSON *value,
         cJSON_Delete(p);
         return;
     }
+    if (strcmp(action, "screenSaver") == 0) {
+        ActJob *j=act_job_new(ctrl,value,cb,ctx);
+        if (!j) return;
+        cJSON *p=cJSON_CreateObject();
+        luna_ask(LUNA_POWER "/turnOnScreenSaver",p,on_act_passthrough_reply,j);
+        cJSON_Delete(p);
+        return;
+    }
     if (strcmp(action, "screenOff") == 0) {
         ActJob *j = act_job_new(ctrl, value, cb, ctx);
         if (!j) return;

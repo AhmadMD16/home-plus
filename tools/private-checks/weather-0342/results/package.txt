@@ -1,0 +1,1 @@
+com.github.pbalazaar.homeplus_0.34.2_all.ipk: 102 entries, 14.6 MB, version 0.34.2: ok

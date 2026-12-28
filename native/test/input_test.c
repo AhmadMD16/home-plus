@@ -58,6 +58,7 @@ void language_offer_answer(int use) { (void)use; }
 void keys_close(void) {}
 void settings_page(int page, int index) { (void)page; (void)index; }
 void sheet_dismiss(void) {}
+void sheet_close(void) { S.sheet.folding = S.sheet.open = 0; }
 void cc_list_key(SDL_Keycode k) { (void)k; }
 void cc_move(int dx, int dy) { (void)dx; (void)dy; }
 void cc_save(void) {}
@@ -470,6 +471,25 @@ int main(void)
     check(told == 2, "a turn that waits for its picture doesn't hold it up");
 
     SDL_Quit();
+    S.zone=ZONE_GRID; S.moving=0; S.focus=0; S.nitems=9; S.items[8]=-1;
+    S.wrap_apps=0;
+    move_focus(-1,0); check(S.focus==0,"default edge");
+    S.wrap_apps=1;
+    move_focus(-1,0); check(S.focus==7,"wrap bypasses hidden shortcut");
+    move_focus(1,0); check(S.focus==0,"return from last app");
+    S.zone=ZONE_TOP; S.weather_width=200;
+    move_focus(-1,0); check(S.top_index==TOP_WEATHER,"left picks forecast");
+    float wx, wy, ww, wh;
+    focus_rect(&wx,&wy,&ww,&wh);
+    check(wx+ww==weather_right() && ww==200 && wy==TOP_Y && wh==BAR,"weather focus follows the visible pill");
+    check(pointer_at((int)(wx+ww/2), TOP_Y+BAR/2, 1) && S.top_index==TOP_WEATHER,"pointer targets the weather pill");
+    move_focus(1,0); check(S.top_index==TOP_SETTINGS,"right picks clock");
+    focus_rect(&wx,&wy,&ww,&wh);
+    check(wx==top_x() && ww==top_w(),"clock keeps a separate focus rectangle");
     printf(failures ? "input: %d failed\n" : "input: all passed\n", failures);
     return failures != 0;
 }
+
+int weather_key(SDL_Keycode k) { return 0; }
+int weather_pointer(int row, int x, int apply) { return 0; }
+void forecast_open(void) {}

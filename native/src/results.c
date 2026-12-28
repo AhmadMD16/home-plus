@@ -34,6 +34,12 @@ int handle_result(Result *r)
     case TAG_WAKE:
         if (r->status == 200) on_awake();
         return 0;
+    case TAG_MORE: case TAG_BACKUP: case TAG_CHANNELS: case TAG_HDMI:
+        personal_result(r);
+        return 1;
+    case TAG_WEATHER_NOW: case TAG_WEATHER_SAVE: case TAG_WEATHER_SEARCH:
+        weather_result(r);
+        return 1;
     case TAG_UPDATES:
     case TAG_UPDATE_ACTION:
         updates_result(r);
@@ -254,6 +260,7 @@ int handle_result(Result *r)
         if (r->tag == TAG_ACCESS) S.access_pending = 0;
         if (r->status == 200) {
             cJSON *o = cJSON_Parse(r->body);
+            if (o && r->kind != JOB_POST) weather_preferences(o);
             S.sounds_off = o && cJSON_IsFalse(cJSON_GetObjectItem(o, "sounds"));
             snd_enable(!S.sounds_off);
             S.reduce_motion = o && cJSON_IsTrue(cJSON_GetObjectItem(o, "reduceMotion"));
@@ -273,6 +280,7 @@ int handle_result(Result *r)
                 S.vivid_covers = vivid;
                 request_icons();
             }
+            personal_read(o);
             S.shelf_still = o && cJSON_IsFalse(cJSON_GetObjectItem(o, "shelfTurns"));
             S.artless_trending = o && !strcmp(jstr(o, "appsWithoutArtwork"), "trending");
             S.wall_minutes = (int)jnum(o, "wallpaperMinutes");

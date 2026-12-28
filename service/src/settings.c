@@ -386,7 +386,7 @@ static cJSON *build_pages(Settings *st, const cJSON *cfg, const cJSON *h,
         cJSON_AddItemToArray(rows, make_row_step("dimAfter", tr("Dim After"), dim_s,
                                                  tr("With no key pressed, all but the focused tile dims."), NULL));
         cJSON_AddItemToArray(rows, make_row_step("offAfter", tr("Turn Off After"), off_s,
-                                                 tr("Then the screen fades to black. A key wakes it."), NULL));
+                                                 tr("When the screen saver starts."), NULL));
         free(dim_s);
         free(off_s);
 
@@ -397,8 +397,8 @@ static cJSON *build_pages(Settings *st, const cJSON *cfg, const cJSON *h,
                                                  calm ? tr("On") : tr("Off"),
                                                  tr("Dark app backgrounds, so ambient lights stay calm."), NULL));
         cJSON_AddItemToArray(rows, make_row_step("topShelf", tr("Top Shelf"),
-                                                 shelf_turns ? tr("Turns Pages") : tr("Stays Still"),
-                                                 tr("A new title every 10 seconds, or only when you ask."), NULL));
+                                                 !shelf_turns ? tr("Off") : json_int(p,"shelfSeconds",10)==5 ? tr("5 s") : tr("10 s"),
+                                                 tr("Time between recommendations."), NULL));
         cJSON_AddItemToArray(rows, make_row_step("topShelfDetails", tr("Top Shelf Details"),
                                                  tr(DETAILS[det_idx].label),
                                                  tr("Off: open hint. Compact: genre and rating. Full: synopsis."), NULL));
@@ -498,6 +498,11 @@ static cJSON *build_pages(Settings *st, const cJSON *cfg, const cJSON *h,
         cJSON_AddItemToArray(rows, make_row_step("clock", tr("Clock"),
                                                  clock24 ? tr("24-Hour") : tr("12-Hour"),
                                                  tr("The clock at the top right."), NULL));
+
+        const cJSON *weather = js_get(p, "weather");
+        cJSON_AddItemToArray(rows, make_row_home("weather", tr("Weather"),
+                            json_bool(weather, "enabled", 0) ? json_str(weather, "name", "") : tr("Off"),
+                            tr("Choose a city to see the weather beside the clock."), "general", NULL, 0));
 
         const cJSON *layout = cfg ? cJSON_GetObjectItemCaseSensitive(cfg, "layout") : NULL;
         const cJSON *hidden_arr = layout ? cJSON_GetObjectItemCaseSensitive(layout, "hidden") : NULL;
@@ -848,7 +853,9 @@ static void run_act_on_snapshot(FetchJob *j)
     if (strcmp(id, "topShelf") == 0) {
         int turns = json_bool(p, "shelfTurns", 1);
         cJSON *patch = cJSON_CreateObject();
-        cJSON_AddBoolToObject(patch, "shelfTurns", !turns);
+        int v = ((!turns ? 0 : json_int(p,"shelfSeconds",10)==5 ? 1 : 2) + (dir<0 ? 2 : 1))%3;
+        cJSON_AddBoolToObject(patch, "shelfTurns", v!=0);
+        cJSON_AddNumberToObject(patch, "shelfSeconds", v==1 ? 5 : 10);
         cJSON_AddStringToObject(patch, "accessibilityPreset", "custom");
         cJSON_Delete(cfg);
         apply_pref_and_done(j, patch);

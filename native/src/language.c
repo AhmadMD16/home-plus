@@ -38,6 +38,8 @@ static void language_changed(void)
             S.sheet.parent = parent;
             S.sheet.parent_index = parent_index;
         }
+        else if (S.sheet.page == PAGE_OFFER) weather_offer(0);
+        else if (S.sheet.page == PAGE_CITY || S.sheet.page == PAGE_MATCHES) weather_key(SDLK_ESCAPE);
         else if (S.sheet.page >= PAGE_GUIDE) design_page(S.sheet.page, S.sheet.index);
         else if (S.sheet.split) settings_in_place();
         else if (S.sheet.locked) setup_again();

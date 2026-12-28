@@ -201,6 +201,9 @@ void welcome_page(int index)
         if (!strcmp(S.home_mode, "chooser")) sheet_add(T("Not Now"), ACT_WELCOME_NEXT, 0, 0);
         else sheet_add(T("LG Home"), ACT_HOME_NO, 0, 0);
         break;
+    case WELCOME_WEATHER:
+        weather_offer(1);
+        break;
     case WELCOME_TILES:
         sheet_open(T("Choose your look"));
         for (int l = LOOK_DEFAULT; l <= LOOK_TINTED; l++) sheet_add(T(LOOK_NAME[l]), ACT_ICON_LOOK, l, 0);

@@ -1,0 +1,5 @@
+Textures at first OK (incl. labels): 24
+Opened at [583 52 900 627]. Uploads while growing: 0
+Idle animation flag: 0
+Closed to the weather pill, uploads since open: 0
+PASS: focus, pointer, Back button, rapid reversal, navigation during close, large text, high contrast, reduced motion.

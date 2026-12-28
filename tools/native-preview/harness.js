@@ -362,7 +362,7 @@ if (process.env.HOMEPLUS_PREVIEW_YOUTUBE) {
         return json(res, 428, { error: 'authorization_pending' });
       }
       if (p === '/revoke') return json(res, 200, {});
-      if (p === '/youtube/v3/subscriptions') return json(res, 200, { items: CHANNELS.map((_, i) => ({ snippet: { resourceId: { channelId: channelId(i) } } })) });
+      if (p === '/youtube/v3/subscriptions') return json(res, 200, { items: CHANNELS.map((_, i) => ({ snippet: { title: CHANNELS[i], resourceId: { channelId: channelId(i) } } })) });
       if (p === '/youtube/v3/playlistItems') {
         const c = CHANNELS.findIndex((_, i) => q.get('playlistId') === `UULF${channelId(i).slice(2)}`);
         return json(res, 200, { items: VIDEOS.filter((v) => v.c === c).map((v) => ({ contentDetails: { videoId: v.id, videoPublishedAt: v.at } })) });
@@ -700,6 +700,16 @@ function startPreviewHttpServer() {
     req.on('end', () => {
       const u = new URL(req.url, 'http://127.0.0.1');
       const p = u.pathname;
+      if (p === '/v1/search') return sendJson(res, 200, { results: [
+        { name: 'Jönköping', country: 'Sverige', latitude: 57.78, longitude: 14.16 },
+        { name: 'Jönåker', country: 'Sverige', latitude: 58.74, longitude: 16.72 }
+      ] });
+      if (p === '/v1/forecast') return sendJson(res, 200, {
+        current: { temperature_2m: -2.1, weather_code: 2, is_day: 1 },
+        daily: { time: ['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31'],
+          temperature_2m_min: [-5,-4,-1,0,-6], temperature_2m_max: [1,2,4,3,-2],
+          weather_code: [2,0,61,3,73], precipitation_probability_max: [15,0,85,25,90] }
+      });
       if (p === '/updates/latest.json' || p.endsWith('/releases/latest.json')) {
         const mode = process.env.HOMEPLUS_PREVIEW_UPDATES || '';
         if (!mode) return sendJson(res, 503, { error: 'Update checks are offline in the default preview.' });

@@ -28,6 +28,15 @@ test('youtube api: its Top Shelf through the service, a video opened in YouTube,
     assert.equal(shelf.items[0].note, '14 min  ·  3 hours ago');
     assert.match(shelf.items[0].background, /^\/img\/[0-9a-f]{16}$/, 'its pictures come through the service');
 
+    const channels = (await s.call('GET','/api/youtube/channels')).json;
+    assert.equal(channels.length,4);
+    assert.equal(channels[0].name,'Field Notes');
+    await s.call('POST','/api/prefs',{body:{ytPriority:[channels[0].id]}});
+    const sorted = (await s.call('GET','/api/featured?app='+APP)).json.items;
+    assert.deepEqual(sorted.map(v=>v.name),[2,4,0,1,3].map(i=>shelf.items[i].name));
+    assert.equal((await s.call('GET','/api/youtube/channels')).json[0].selected,true);
+    await s.call('POST','/api/prefs',{body:{ytPriority:[]}});
+    assert.deepEqual((await s.call('GET','/api/featured?app='+APP)).json.items.map(v=>v.name),shelf.items.map(v=>v.name));
     const opened = await s.call('POST', '/api/launch', { body: { id: APP, recommendationId: shelf.items[0].id, toast: 'Search for it in YouTube' } });
     assert.equal(opened.json.returnValue, true);
     assert.deepEqual(launches(), [{ id: APP, replaceParams: { deeplinkingParams: { target: '$CONTENTID', value: 'v=previewvid0' } } }]);

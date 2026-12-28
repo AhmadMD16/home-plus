@@ -68,9 +68,10 @@ void grid_scroll_tick(float dt, int *anim)
 void focus_rect(float *x, float *y, float *w, float *h)
 {
     if (S.zone == ZONE_TOP) {
-        *x = top_x();
+        int weather = S.top_index == TOP_WEATHER && S.weather_width > 0;
+        *x = weather ? weather_right() - S.weather_width : top_x();
         *y = TOP_Y;
-        *w = top_w();
+        *w = weather ? S.weather_width : top_w();
         *h = BAR;
     } else if (S.zone == ZONE_INPUTS && input_rect(S.input_index, x, y, w, h)) {
     } else if (S.zone == ZONE_GRID && S.focus < S.nitems) {
@@ -110,7 +111,8 @@ float focus_x(void)
 static void activate(void)
 {
     if (S.zone == ZONE_TOP) {
-        cc_open();
+        if (S.top_index == TOP_WEATHER && S.weather_width) forecast_open();
+        else cc_open();
         return;
     }
     if (S.zone == ZONE_INPUTS) {
@@ -173,6 +175,7 @@ static void activate(void)
 void move_focus(int dx, int dy)
 {
     if (S.zone == ZONE_TOP) {
+        if (dx) S.top_index = dx < 0 && S.weather_width ? TOP_WEATHER : TOP_SETTINGS;
         if (dy > 0) { /* down: back to the app it came from */
             S.zone = ZONE_GRID;
             S.focus = top_down_tile();
@@ -196,6 +199,15 @@ void move_focus(int dx, int dy)
     int n = S.nitems, i = S.focus, next = i;
     if (dx) {
         next = i + dx;
+        if (S.wrap_apps && !S.moving && n>1) {
+            int last=n-1;
+            if (S.items[last]<0) last--;
+            if (last>0 && ((dx<0 && i==0) || (dx>0 && i==last))) {
+                S.focus=i ? 0 : last;
+                return;
+            }
+            /* Hidden Apps stays reachable from Down or Settings. */
+        }
         if (next < 0 || next >= n || next / COLS != i / COLS) return;
     }
     if (dy > 0) {
@@ -414,7 +426,11 @@ void on_key_down(SDL_KeyboardEvent *e)
         sw_key(k);
         return;
     }
+    /* A quick arrow immediately after Back already belongs to the home screen. */
+    if (S.sheet.folding && (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT))
+        sheet_close();
     if (S.sheet.open) {
+        if (weather_key(k)) return;
         if (design_key(k)) return;
         if (origin_key(k, digit_key(&e->keysym))) return; /* Stremio Origin's code being typed */
         if (settings_keydown(k)) return;
@@ -486,6 +502,7 @@ void ok_release(void)
     if (S.recents.open) {
         sw_ok();
     } else if (S.sheet.open) {
+        if (S.sheet.folding) { S.sheet.folding = 0; return; }
         if (S.sheet.split && S.sheet.side) { /* Settings' list of pages: into the one on show */
             settings_enter();
             return;
@@ -531,6 +548,7 @@ int sheet_button_at(int mx, int my, int *outside)
 {
     *outside = mx < S.sheet.px || mx > S.sheet.px + S.sheet.pw || my < S.sheet.py || my > S.sheet.py + S.sheet.ph;
     if (*outside || !S.sheet.n || S.sheet.split) return -1;
+    if (S.sheet.page == PAGE_FORECAST && (S.sheet.folding || S.sheet.t <= FORECAST_BUTTON_AT)) return -1;
     int nfoot = sheet_footer(), nlist = S.sheet.n - nfoot, rows = sheet_rows(nfoot);
     float step = SHEET_BH + SHEET_GAP, y0 = S.sheet.py + sheet_head(), list_h = rows * step;
     if (mx < S.sheet.px + PAD || mx > S.sheet.px + S.sheet.pw - PAD) return -1;
@@ -572,6 +590,7 @@ int pointer_at(int mx, int my, int apply)
         if (hit >= 0) return hit;
         if (S.sheet.split) return settings_pointer(mx, my, apply);
         int outside, i = sheet_button_at(mx, my, &outside);
+        if (i >= 0 && S.sheet.it[i].act == ACT_WEATHER_KEY) return weather_pointer(i, mx, apply);
         if (i >= 0 && S.sheet.it[i].keypad) { /* the code sheet's keys: the one under it */
             int key = keypad_at((float)mx);
             if (key < 0) return 0;
@@ -598,8 +617,12 @@ int pointer_at(int mx, int my, int apply)
     }
     if (S.moving) return 1; /* OK anywhere puts the moved app down */
     if (S.scrolled < 0.5f) { /* the top bar and Continue Watching are only there at the top */
+        if (S.weather_width && mx>=weather_right()-S.weather_width && mx<weather_right() && my>=TOP_Y && my<TOP_Y+BAR) {
+            if (apply) { enter_top(S.focus % COLS); S.top_index=TOP_WEATHER; }
+            return 1;
+        }
         if (mx >= top_x() && mx < top_x() + top_w() && my >= TOP_Y && my < TOP_Y + BAR) {
-            if (apply && S.zone != ZONE_TOP) enter_top(S.focus % COLS);
+            if (apply && (S.zone != ZONE_TOP || S.top_index != TOP_SETTINGS)) enter_top(S.focus % COLS);
             return 1;
         }
     }

@@ -58,6 +58,7 @@ int update(float dt)
     int anim = 0;
     update_clock();
     language_tick();
+    weather_tick();
     updates_tick();
     grid_scroll_tick(dt, &anim);
 
@@ -72,7 +73,7 @@ int update(float dt)
         int nx = (S.rail_index + 1) % S.nrail;
         /* it turns every 10 s while its app has focus, nothing covers it and the screen is awake
          * (unless Settings says it stays still) */
-        int turning = !S.shelf_still && (S.zone == ZONE_GRID || S.zone == ZONE_INPUTS) && S.nrail > 1 && !S.sheet.open && !S.recents.open && !S.moving &&
+        int turning = (!S.stop_last || nx!=0) && !S.shelf_still && (S.zone == ZONE_GRID || S.zone == ZONE_INPUTS) && S.nrail > 1 && !S.sheet.open && !S.recents.open && !S.moving &&
                       S.idle_stage == 0;
         if (!turning) S.rail_next = 0;
         else if (!S.rail_next) S.rail_next = (now + ROTATE_MS) | 1;
@@ -139,7 +140,9 @@ int update(float dt)
         }
     }
     if (S.moving && !S.reduce_motion) anim = 1; /* wobble */
-    if (S.sheet.open) {
+    if (S.sheet.page == PAGE_FORECAST) {
+        forecast_step(dt, &anim);
+    } else if (S.sheet.open) {
         spring(&S.sheet.t, &S.sheet.tv, 1, 0.42f, 0.82f, dt, &anim);
         int nfoot = sheet_footer(), nlist = S.sheet.n - nfoot, rows = sheet_rows(nfoot);
         if (S.sheet.index < nlist) S.sheet.first = keep_in_view(S.sheet.first, S.sheet.index, rows, nlist, rows > 4);
@@ -157,7 +160,10 @@ int update(float dt)
      * a moving light (from the pointer if it moved lately), then it settles. The
      * carousel's titles count as focus only while you step through them: the Top
      * Shelf turning by itself moves nothing */
-    int layer = S.recents.open ? 2 : S.sheet.open ? 1 : S.cc.open ? 3 : 0; /* home, a sheet, Recents, Control Center */
+    /* The weather pill itself expands. Keep its lighting focus so folding
+     * it does not start another 1.6 s of home animation on the same item. */
+    int expanded = S.sheet.page == PAGE_FORECAST;
+    int layer = S.recents.open ? 2 : S.sheet.open && !expanded ? 1 : S.cc.open ? 3 : 0;
     int key = layer == 2 ? 2000000 + S.recents.index * 2 + S.recents.close_all
             : layer == 1 ? 1000000 + (S.sheet.split && S.sheet.side ? 1000 + S.sheet.cat : S.sheet.index)
             : layer == 3 ? 3000000 + (S.cc.list ? 1000 + S.cc.list * 100 + S.cc.list_index : S.cc.index)
@@ -183,7 +189,8 @@ int update(float dt)
         S.ptr_at = 0;
     }
     float amp = 0;
-    if (S.reduce_motion) S.sway_t = 1.6f; /* no sway, the light stays put */
+    /* Once expanded, the pill's light is completely hidden. */
+    if (S.reduce_motion || (expanded && S.sheet.t >= 1)) S.sway_t = 1.6f;
     if (S.sway_t < 1.6f) {
         S.sway_t += dt;
         amp = fmaxf(0, 1 - S.sway_t / 1.6f);
@@ -445,6 +452,7 @@ int main(int argc, char **argv)
                 else if (S.ptr_dismiss && S.sheet.open) {
                     if (S.sheet.page == PAGE_UPDATES) updates_keep();
                     else if (S.sheet.page == PAGE_LANGUAGE_OFFER) language_offer_answer(0);
+                    else if (S.sheet.page == PAGE_CITY || S.sheet.page == PAGE_MATCHES) weather_key(SDLK_ESCAPE);
                     else if (S.welcome_access || S.sheet.parent == PAGE_WELCOME) welcome_page(S.welcome_access ? 2 : 3);
                     else sheet_dismiss();
                 }
@@ -581,6 +589,7 @@ int main(int argc, char **argv)
             Uint32 dim_ms = S.idle_dim_ms ? S.idle_dim_ms : IDLE_DIM_MS, off_ms = S.idle_off_ms ? S.idle_off_ms : IDLE_OFF_MS;
             int stage = off_ms != IDLE_NEVER && idle >= off_ms ? 2 : dim_ms != IDLE_NEVER && idle >= dim_ms ? 1 : 0;
             if (stage != S.idle_stage && !shot) {
+                if (stage == 2 && !S.offscreen && S.onboarded && !S.away) personal_idle();
                 S.idle_stage = stage;
                 dirty = 1;
             }

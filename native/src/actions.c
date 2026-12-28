@@ -42,6 +42,12 @@ void run_action(Action act, int arg, const char *id)
         return;
     }
     switch (act) {
+    case ACT_SHELF: case ACT_SAVER: case ACT_WRAP: case ACT_LOOP: case ACT_DATE: case ACT_MORE:
+        personal_action(act,arg);
+        break;
+    case ACT_WEATHER: case ACT_WEATHER_KEY: case ACT_CITY:
+        weather_action(act, arg);
+        break;
     case ACT_UPDATE_CHECK: updates_open(1); break;
     case ACT_UPDATE_AUTO: updates_action(act, arg); break;
     case ACT_UPDATE_KEEP: updates_keep(); break;
@@ -185,6 +191,7 @@ void run_action(Action act, int arg, const char *id)
         break;
     case ACT_WELCOME_SKIP:
         welcome_finish();
+        weather_after_skip();
         break;
     case ACT_SETTINGS_KEY:
         home_post(S.settings_key ? "{\"settingsKey\":false}" : "{\"settingsKey\":true}");
@@ -410,12 +417,6 @@ void run_action(Action act, int arg, const char *id)
         icon_tint_set(i >= 0 ? i : (S.icon_tint + 1) % NTINTS);
         break;
     }
-    case ACT_SHELF: /* the carousel turns to its next title every 10 s, or waits for Up and Left/Right */
-        S.shelf_still = !S.shelf_still;
-        S.preset = 4;
-        net_post("/api/prefs", S.shelf_still ? "{\"shelfTurns\":false,\"accessibilityPreset\":\"custom\"}" : "{\"shelfTurns\":true,\"accessibilityPreset\":\"custom\"}", 0);
-        settings_again();
-        break;
     case ACT_SHELF_DETAILS: {
         static const char *const pref[] = { "off", "compact", "full" };
         int next = (S.shelf_details + (arg < 0 ? 2 : 1)) % 3;

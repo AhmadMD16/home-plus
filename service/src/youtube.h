@@ -37,6 +37,7 @@ void youtube_free(YouTube *yt);
 void youtube_start(YouTube *yt);
 
 /* Returns caller-owned {"configured":bool,"connected":bool,"pending":obj|null,"error":str}. */
+cJSON *youtube_channels(YouTube *yt);
 cJSON *youtube_status(YouTube *yt);
 
 /* Validates and saves Google OAuth Client ID and secret; forgets sign-in if Client ID changed.

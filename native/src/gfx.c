@@ -302,11 +302,19 @@ struct Font {
     unsigned char *data; /* the font file, mapped read-only: pages load as glyphs need them */
     size_t size;
     stbtt_fontinfo info;
+    unsigned short ascii[128];
+    /* Design units are independent of text size. Cache only common glyphs
+     * and bound collisions to one lookup. A font owns its cache. */
+    int advance[512];
+    struct { unsigned pair; int value; } kerning[256];
     char name[48]; /* its file's, for the list of where texts are drawn (note_place) */
 };
 
+static int utf8_next(const char **s);
+#include "colour.h"
 Font *font_load(const char *path)
 {
+    if (strstr(path,"Inter-Medium.ttf")) sibling_fonts(path);
     int fd = open(path, O_RDONLY);
     if (fd < 0) return NULL;
     struct stat st;
@@ -403,8 +411,15 @@ static Font *fallback_find(Font **fonts, size_t n, int c, int *glyph)
 static Font *font_for(Font *f, int c, int *glyph)
 {
     static int loaded;
+    if ((unsigned)c < 128 && f->ascii[c]) { *glyph=f->ascii[c]; return f; }
     *glyph = stbtt_FindGlyphIndex(&f->info, c);
+    if ((unsigned)c < 128) f->ascii[c]=*glyph;
     if (*glyph) return f;
+    if ((c>=0x600 && c<=0x6ff) || (c>=0xfe70 && c<=0xfeff)) {
+        static int tried;
+        if (!tried) { tried=1; arabic=font_load(arabic_path); }
+        if (arabic && (*glyph=stbtt_FindGlyphIndex(&arabic->info,c))) return arabic;
+    }
     if (!loaded) {
         loaded = 1;
         fallback_load(FALLBACK_HEAD, fb_head, sizeof fb_head / sizeof *fb_head);
@@ -438,7 +453,7 @@ static int utf8_next(const char **s)
         c = (c << 6) | (p[i] & 0x3F);
     }
     *s += n + 1;
-    return c;
+    return c>0x10ffff ? 0xfffd : c;
 }
 
 /* control and zero-width formatting characters: joiners, bidi marks, variation selectors */
@@ -527,7 +542,7 @@ static int is_rtl(int c) { return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D &
 static int is_digit(int c) { return c >= '0' && c <= '9'; }
 static int is_neutral(int c)
 {
-    return (c < 0x80 && !((c | 0x20) >= 'a' && (c | 0x20) <= 'z')) || (c >= 0xA0 && c <= 0xBF) ||
+    return c >= FIRST_ICON || (c < 0x80 && !((c | 0x20) >= 'a' && (c | 0x20) <= 'z')) || (c >= 0xA0 && c <= 0xBF) ||
            (c >= 0x2000 && c <= 0x206F) || (c >= 0x3000 && c <= 0x303F);
 }
 
@@ -594,15 +609,30 @@ static float layout_line(Font *f, float px, const int *cps, int n, Glyph *gl, fl
 {
     float pen = 0, base_scale = stbtt_ScaleForMappingEmToPixels(&f->info, px);
     for (int i = 0; i < n; i++) {
+        if (cps[i]>=FIRST_ICON) { gl[i]=(Glyph){f,0,0}; continue; }
         gl[i].f = font_for(f, cps[i], &gl[i].g);
         gl[i].scale = gl[i].f == f ? base_scale : stbtt_ScaleForMappingEmToPixels(&gl[i].f->info, px);
     }
     for (int i = 0; i < n; i++) {
         int adv, lsb;
         pos[i] = pen;
-        stbtt_GetGlyphHMetrics(&gl[i].f->info, gl[i].g, &adv, &lsb);
+        if (cps[i]>=FIRST_ICON) { pen+=px*1.22f; continue; }
+        Font *face=gl[i].f;
+        unsigned g=(unsigned)gl[i].g;
+        if (g<512 && face->advance[g]) adv=face->advance[g]-1;
+        else {
+            stbtt_GetGlyphHMetrics(&face->info, gl[i].g, &adv, &lsb);
+            if (g<512) face->advance[g]=adv+1;
+        }
         pen += adv * gl[i].scale;
-        if (i + 1 < n && gl[i + 1].f == gl[i].f) pen += gl[i].scale * stbtt_GetGlyphKernAdvance(&gl[i].f->info, gl[i].g, gl[i + 1].g);
+        if (i + 1 < n && gl[i+1].scale && gl[i+1].f == face) {
+            unsigned next=(unsigned)gl[i+1].g, pair=(g<<16)|next, slot=(g*31+next)&255;
+            if (!pair || face->kerning[slot].pair!=pair) {
+                face->kerning[slot].value=stbtt_GetGlyphKernAdvance(&face->info,g,next);
+                face->kerning[slot].pair=pair;
+            }
+            pen += gl[i].scale * face->kerning[slot].value;
+        }
     }
     pos[n] = pen;
     return pen;
@@ -611,6 +641,9 @@ static float layout_line(Font *f, float px, const int *cps, int n, Glyph *gl, fl
 /* typed text -> what is drawn: Arabic joined, Devanagari reordered */
 static int shape(const int *in, int n, int *out)
 {
+    int i=0;
+    while (i<n && in[i]<0x600) i++;
+    if (i==n) { memcpy(out,in,n*sizeof *out); return n; }
     int m = shape_arabic(in, n, out);
     order_devanagari(out, m);
     return m;
@@ -625,7 +658,7 @@ int text_width(Font *f, float px, const char *utf8)
     float pos[MAX_CPS + 2];
     for (const char *s = utf8; *s && n < MAX_CPS;) {
         int c = utf8_next(&s);
-        if (!ignorable(c)) src[n++] = c;
+        if (!ignorable(c)) src[n++] = emoji_key(c,&s);
     }
     if (!n) return 0;
     int m = shape(src, n, cps);
@@ -851,7 +884,7 @@ static Tex *render_words(Font *f, float px, const char *utf8, int max_w, int *wa
     int src[MAX_CPS + 1], n = 0;
     for (const char *s = utf8; *s && n < MAX_CPS;) {
         int c = utf8_next(&s);
-        if (!ignorable(c)) src[n++] = c;
+        if (!ignorable(c)) src[n++] = emoji_key(c,&s);
     }
     if (!n) return NULL;
 
@@ -900,6 +933,7 @@ static Tex *render_words(Font *f, float px, const char *utf8, int max_w, int *wa
     unsigned char stack_g[4096], *heap_g = NULL;
     size_t heap_cap = 0;
     for (int i = 0; i < m; i++) {
+        if (cps[i]>=FIRST_ICON) continue;
         float x = pos[i] + 1;
         int ix = (int)floorf(x);
         int x0, y0, x1, y1;
@@ -932,7 +966,22 @@ static Tex *render_words(Font *f, float px, const char *utf8, int max_w, int *wa
     }
     free(heap_g);
 
-    Tex *t = r_tex_alpha(cov, w, h);
+    int colour=0;
+    for(int i=0;i<m;i++) if(cps[i]>=FIRST_ICON) { colour=1; break; }
+    Tex *t;
+    if (!colour) t=r_tex_alpha(cov,w,h);
+    else {
+        unsigned char *rgba=malloc((size_t)w*h*4);
+        if (!rgba) {free(cov);return NULL;}
+        for (int i = 0; i < w * h; i++) {
+            rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
+            rgba[i * 4 + 3] = cov[i];
+        }
+        for (int i=0;i<m;i++) if (cps[i]>=FIRST_ICON)
+            paint_symbol(cps[i]-FIRST_ICON,rgba,w,h,(int)pos[i]+2,(int)(px*1.22f));
+        t = r_tex(rgba, w, h);
+        free(rgba);
+    }
     free(cov);
     *was_cut = cut;
     return t;

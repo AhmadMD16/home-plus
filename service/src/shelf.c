@@ -363,6 +363,8 @@ static void kept_whose(const char *key, char sha1[41], void *ctx)
         cJSON_AddItemToArray(on, cJSON_CreateString(title ? title : ""));
         add(on, js_get(cfg, "youtubeClientId"));
         add(on, js_get(cfg, "youtubeRefresh"));
+        /* A local priority edit changes the order, even while the video feed is fresh. */
+        if (!strcmp(key, "app:youtube.leanback.v4")) add(on, js_get(js_get(cfg, "prefs"), "ytPriority"));
         cJSON_AddItemToArray(on, cJSON_CreateBool(*js_str(cfg, "youtubeAccess") != 0));
     }
     char *text = cJSON_PrintUnformatted(on);

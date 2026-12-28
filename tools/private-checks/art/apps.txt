@@ -1,0 +1,1 @@
+netflix|Netflix,youtube.leanback.v4|YouTube,stremio|Stremio,prime|Prime Video,disney|Disney+,plex|Plex,spotify|Spotify - Music and Podcasts,twitch|Twitch,com.webos.app.hdmi1|HDMI 1,browser|Web Browser,com.palm.app.settings|Settings,jellyfin|Jellyfin,kodi|Kodi,music|Music

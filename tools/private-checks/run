@@ -1,0 +1,4 @@
+export WX="$X" HOMEPLUS_PREVIEW_PREFS='{"weather":{"enabled":false}}'
+source "$X/env.sh"
+export HOMEPLUS_SCREENSHOT="$X/temp.png" HOMEPLUS_SCREENSHOT_MS=900000
+for v in "$@"; do HP_AB_LAUNCH="$(python3 -c 'import time;print(time.monotonic()*1000)')" timeout 110 ../$v/native/build/host/ab-run > "$X/$v-$(date +%s%N).csv" 2>> "$X/$v.err"; done

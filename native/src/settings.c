@@ -114,6 +114,7 @@ int settings_steps(Action act)
 {
     switch (act) {
     case ACT_HOME_TOGGLE: case ACT_HOME_MODE: case ACT_DEFAULT_HOME: case ACT_STARTUP: case ACT_SETTINGS_KEY: case ACT_INPUT_KEY:
+    case ACT_WRAP: case ACT_DATE: case ACT_SAVER: case ACT_LOOP:
     case ACT_DIM: case ACT_OFF: case ACT_ORBIT: case ACT_CALM: case ACT_SHELF: case ACT_SHELF_DETAILS: case ACT_WALL_EVERY: case ACT_ARTLESS:
     case ACT_UPDATE_AUTO: case ACT_SOUNDS: case ACT_CLOCK: case ACT_REDUCE_MOTION: case ACT_REDUCE_TRANSPARENCY: case ACT_CC_BLUR_VIDEO:
     case ACT_ACCESS_STEP: case ACT_INPUTS_ROW:
@@ -143,6 +144,8 @@ static void row(const char *label, const char *value, Action act, int arg, int c
  * focus on page index (shown on the right); any other page has focus on its row index. */
 void settings_page(int page, int index)
 {
+    if (page>=PAGE_PORTS && page<=PAGE_CHANNELS) { personal_page(page,index); return; }
+    if (page >= PAGE_WEATHER && page <= PAGE_OFFER) { weather_page(page, index); return; }
     if (page >= PAGE_GUIDE) { design_page(page, index); return; }
     if (page == PAGE_WELCOME) { /* the welcome steps (setup.c): their choices are Settings' own */
         welcome_page(index);
@@ -203,11 +206,11 @@ void settings_page(int page, int index)
         row(T("Dim After"), minutes(S.idle_dim_ms, IDLE_DIM_MS, v, sizeof v), ACT_DIM, 0, 0,
             T("With no key pressed, all but the focused tile dims."));
         row(T("Turn Off After"), minutes(S.idle_off_ms, IDLE_OFF_MS, v2, sizeof v2), ACT_OFF, 0, 0,
-            T("Then the screen fades to black. A key wakes it."));
+            T("When the screen saver starts."));
         row(T("Pixel Shift"), S.orbit_off ? T("Off") : T("On"), ACT_ORBIT, 0, 0, T("The picture moves a pixel every minute."));
         row(T("Calm Colours"), S.vivid_covers ? T("Off") : T("On"), ACT_CALM, 0, 0, T("Dark app backgrounds, so ambient lights stay calm."));
-        row(T("Top Shelf"), S.shelf_still ? T("Stays Still") : T("Turns Pages"), ACT_SHELF, 0, 0,
-            T("A new title every 10 seconds, or only when you ask."));
+        row(T("Top Shelf"), S.shelf_still ? T("Off") : S.fast_shelf ? T("5 s") : T("10 s"), ACT_SHELF, 0, 0,
+            T("Time between recommendations."));
         row(T("Top Shelf Details"), S.shelf_details == SHELF_DETAILS_OFF ? T("Off") :
             S.shelf_details == SHELF_DETAILS_COMPACT ? T("Compact") : T("Full"), ACT_SHELF_DETAILS, 0, 0,
             T("Off: open hint. Compact: genre and rating. Full: synopsis."));
@@ -220,6 +223,8 @@ void settings_page(int page, int index)
             row(T("Apps Without Artwork"), S.artless_trending ? T("Trending Now") : T("Wallpaper"), ACT_ARTLESS, 0, 0,
                 T("Your wallpaper, or what\xE2\x80\x99s trending now from TMDB."));
         row(T("Inputs Row"), S.inputs_off ? T("Off") : T("On"), ACT_INPUTS_ROW, 0, 0, T("Live TV and the inputs in use, above your apps."));
+        row(T("Loop recommendations"),S.stop_last ? T("Off") : T("On"),ACT_LOOP,0,0,T("Return to the first card after the last."));
+        row(T("Screen saver"),S.saver==1 ? T("Screen Off") : S.saver==2 ? T("TV saver · Aerial") : T("Black screen"),ACT_SAVER,0,0,T("Starts after the screen timeout. Press Back to return."));
         break;
     case PAGE_ICONS: {
         static const char *const about[] = { TN("Each app\xE2\x80\x99s own colours."), TN("Each logo on a dark tile."),
@@ -256,6 +261,12 @@ void settings_page(int page, int index)
         }
         row(T("Sounds"), S.sounds_off ? T("Off") : T("On"), ACT_SOUNDS, 0, 0, T("A soft tick when focus moves."));
         row(T("Clock"), S.clock24 ? T("24-Hour") : T("12-Hour"), ACT_CLOCK, 0, 0, T("The clock at the top right."));
+        row(T("Weather"), weather_value(), ACT_WEATHER, 0, 1, T("Choose a city to see the weather beside the clock."));
+        static const char *const formats[]={"","27 dec","Sön 27 dec","2026-12-27"};
+        row(T("Date"),S.date_style ? formats[S.date_style] : T("Off"),ACT_DATE,0,0,T("Show the date next to the time."));
+        row(T("Wrap apps"),S.wrap_apps ? T("On") : T("Off"),ACT_WRAP,0,0,T("Move between the first and last app."));
+        row(T("HDMI names"),"",ACT_MORE,PAGE_PORTS,1,T("Rename inputs in Home+ only."));
+        row(T("Backup and restore"),"",ACT_MORE,PAGE_BACKUP,1,T("Save settings without sign-in details."));
         if (S.nhidden) {
             snprintf(v, sizeof v, "%d", S.nhidden);
             row(T("Hidden Apps"), v, ACT_HIDDEN, 0, 1, T("Apps you\xE2\x80\x99ve hidden, to show them again."));
@@ -293,6 +304,7 @@ void settings_page(int page, int index)
             row("YouTube", S.youtube_connected ? T("Connected") : S.youtube_configured ? T("Not Connected") : T("Not Set Up"),
                 S.youtube_connected ? ACT_ACCOUNT_ASK : S.youtube_configured ? ACT_YOUTUBE_LINK : ACT_KEYS, ACCOUNT_YOUTUBE, 0,
                 T("New videos from your subscriptions, in YouTube\xE2\x80\x99s Top Shelf."));
+        row(T("YouTube favourites"),"",ACT_MORE,PAGE_CHANNELS,1,T("Prioritise channels you subscribe to."));
         row("TMDB", S.tmdb_configured ? T("Set Up") : T("Not Set Up"), ACT_KEYS, 0, 0, T("What\xE2\x80\x99s popular on your streaming apps."));
         sheet_body(T("Each app\xE2\x80\x99s Continue Watching, or what\xE2\x80\x99s popular on it,\nshows when you focus it in the top row."));
         break;

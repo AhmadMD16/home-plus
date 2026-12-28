@@ -1,0 +1,2 @@
+  categories-07: 0.336% of its pixels differ, in (825, 287, 1646, 484)
+21 screens: the same

@@ -1,3 +1,21 @@
+# Home+ 0.34.2 · Weather and navigation
+
+An unofficial test build for rooted LG webOS TVs, based on [Home+ 0.34.0 by pbalazaar](https://github.com/pbalazaar/home-plus/tree/c688f11d9dcdcadda6fe00fa5db1744bc80db54f).
+
+[Download the IPK](https://github.com/AhmadMD16/home-plus/releases/download/homeplus-0.34.2/HomePlus-0.34.2.ipk) · [SHA-256](packages/SHA256SUMS) · [Watch the 1080p video](docs/screenshots/homeplus-weather-0.34.2.mp4?raw=true) · [Test report in Swedish](TESTRAPPORT.md)
+
+Select the weather beside the clock to expand the five-day forecast. Press Back to fold it into the same spot. Reduce Motion skips the transition.
+
+![Expanding the weather pill on a simulated home screen](docs/screenshots/homeplus-weather-0.34.2.gif)
+
+The preview uses sample weather and app icons. This build retains the custom settings for navigation wraparound, YouTube channel priorities, HDMI names, date formats, recommendation timing and backup.
+
+**Before installing** · Back up your settings. This package uses the upstream app ID and replaces an existing installation. The service uses root privileges and can configure startup. Tests used a desktop simulator. Physical TV behavior still needs verification.
+
+The original project documentation follows. Its Homebrew Channel and update links point to the upstream version.
+
+---
+
 # Home+
 
 **A home screen replacement for rooted LG webOS TVs**, with Continue Watching from Plex, Jellyfin, Emby and Stremio, and no ads.

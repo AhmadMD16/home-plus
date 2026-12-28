@@ -457,13 +457,13 @@ static void test_05_defaults_on_and_toggles(void)
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(e.cfg, "prefs"), "sounds")), "t5 sounds false");
 
     res = get_state(st);
-    CHECK_STR(str_of(find_row(res, "display", "topShelf"), "value"), "Turns Pages", "t5 turns");
+    CHECK_STR(str_of(find_row(res, "display", "topShelf"), "value"), "10 s", "t5 turns");
     cJSON_Delete(res);
     do_act(st, "topShelf", 1);
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(e.cfg, "prefs"), "shelfTurns")), "t5 shelfTurns false");
     res = get_state(st);
     CHECK_STR(str_of(find_row(res, "accessibility", "presets"), "value"), "Custom", "t5 preset Custom");
-    CHECK_STR(str_of(find_row(res, "display", "topShelf"), "value"), "Stays Still", "t5 stays still");
+    CHECK_STR(str_of(find_row(res, "display", "topShelf"), "value"), "Off", "t5 stays still");
     CHECK_STR(str_of(find_row(res, "general", "clock"), "value"), "12-Hour", "t5 12h");
     cJSON_Delete(res);
 

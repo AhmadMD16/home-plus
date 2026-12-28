@@ -1,0 +1,10 @@
+set -eu
+outer="$X"
+export X="$outer/screens-ab"
+mkdir -p "$X"
+cp -R "$outer/art" "$outer/env.sh" "$outer/run-enabled" "$X/"
+for v in hp341 hp342; do
+ mkdir -p "$X/$v"
+ HP_AB_SHOTS="$X/$v" HOMEPLUS_SERVICE_BIN="$PWD/../$v/service/build/linux/homeplus-service" bash "$X/run-enabled" "$v"
+done
+python3 tools/native-preview/compare-screens.py "$X/hp341" "$X/hp342"
