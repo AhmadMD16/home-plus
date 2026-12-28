@@ -1,3 +1,13 @@
+# Home+ 0.34.2 · Weather preview
+
+[Download the test release](https://github.com/AhmadMD16/home-plus/releases/tag/homeplus-0.34.2) · [Browse 0.34.2 source](https://github.com/AhmadMD16/home-plus/tree/perf/homeplus-0.34.2) · [Watch the video](https://github.com/AhmadMD16/home-plus/blob/7eabde4db16835c2c367a4b2c491bebb070d201c/docs/screenshots/homeplus-weather-0.34.2.mp4)
+
+[![Five-day weather forecast with simulated data](https://raw.githubusercontent.com/AhmadMD16/home-plus/7eabde4db16835c2c367a4b2c491bebb070d201c/docs/screenshots/homeplus-weather-0.34.2.gif)](https://github.com/AhmadMD16/home-plus/releases/tag/homeplus-0.34.2)
+
+The files on this branch remain at 0.33.0. Use the links above for the newer unofficial test build.
+
+---
+
 # Home+ · Performance build
 
 > **Unofficial fork of [pbalazaar/home-plus](https://github.com/pbalazaar/home-plus) based on v0.33.0.**
