@@ -1,12 +1,12 @@
-# Home+ 0.34.3 · Vertical forecast and input shortcuts
+# Home+ 0.34.4 · Forecast below the weather button
 
 An unofficial test build for rooted LG webOS TVs, based on [Home+ 0.34.0 by pbalazaar](https://github.com/pbalazaar/home-plus/tree/c688f11d9dcdcadda6fe00fa5db1744bc80db54f).
 
-[Download the IPK](https://github.com/AhmadMD16/home-plus/releases/download/homeplus-0.34.3/HomePlus-0.34.3.ipk) · [SHA-256](packages/SHA256SUMS) · [Watch the 1080p video](docs/screenshots/HomePlus-0.34.3-demo.mp4?raw=true) · [Test report in Swedish](TESTRAPPORT.md)
+[Download the IPK](https://github.com/AhmadMD16/home-plus/releases/download/homeplus-0.34.4/HomePlus-0.34.4.ipk) · [SHA-256](packages/SHA256SUMS) · [Previous 0.34.3 video](docs/screenshots/HomePlus-0.34.3-demo.mp4?raw=true) · [Previous 0.34.3 test report in Swedish](TESTRAPPORT.md)
 
-Select the weather beside the clock to open a five-day panel with the same motion as Control Center. Use Up and Down to select a day and Back to close. Reduce Motion skips the transition.
+Select the weather beside the clock to open a five-day panel directly below the weather button. The panel uses the same glass effect and motion as Control Center. The clock stays in place. Use Up and Down to select a day and Back to close. Reduce Motion skips the transition.
 
-![Five-day forecast](docs/screenshots/homeplus-weather-0.34.3.png)
+![Five-day forecast](docs/screenshots/homeplus-weather-0.34.4.png)
 
 Choose which connected HDMI ports and Live TV appear on Home under **Settings → Display & OLED → Inputs on Home**. Hiding a shortcut leaves audio routing and the input selector unchanged.
 

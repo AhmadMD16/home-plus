@@ -523,15 +523,16 @@ void forecast_draw(void)
 {
     float t=fminf(1,fmaxf(0,S.sheet.t)), scale,dx,dy;
     cc_transform(t,&scale,&dx,&dy);
-    float x=cc_grid_x(), y=cc_grid_y(), w=RIGHT-x;
+    /* Keep the weather button's centre fixed during both transitions. */
+    float anchor=weather_right()-S.weather_width*.5f;
+    float w=RIGHT-cc_grid_x(), x=anchor-w*.5f, y=cc_grid_y();
+    dx=(1-scale)*anchor;
     S.sheet.px=x*scale+dx; S.sheet.py=y*scale+dy;
     S.sheet.pw=w*scale; S.sheet.ph=(WX_HEAD+WX_STRIDE*S.sheet.n)*scale;
     Uint8 a=(Uint8)(255*cc_fade(t));
     if (!a) return;
     r_transform(scale,dx,dy);
-    Glass g={x,y,w,WX_HEAD,44,1,1,-.6f,-.8f,0,a/255.f,12,17,26,157};
-    glass_shadow(x,y,w,WX_HEAD,44,30,10,.34f*g.alpha);
-    glass(&g);
+    panel(0,x,y,w,WX_HEAD,44,1,0,a/255.f);
     if (WX.ready) weather_icon(x+76,y+70,104,a,WX.code,WX.day);
     ink(summary,x+149,y+32,255,255,255,a);
     ink(summary+1,x+149,y+80,255,255,255,a);
@@ -544,8 +545,7 @@ void forecast_draw(void)
             r_shape(x,y,w,WX_ROW,WX_ROW/2,246,247,250,a,0,1,1);
             if (S.strong_focus) r_shape(x-4,y-4,w+8,WX_ROW+8,WX_ROW/2+4,255,255,255,a,3,1,1);
         } else {
-            g.y=y; g.h=WX_ROW; g.radius=WX_ROW/2;
-            glass(&g);
+            panel(0,x,y,w,WX_ROW,WX_ROW/2,1,0,a/255.f);
         }
         if (!WX.ndays) {
             SheetItem *it=&S.sheet.it[0];

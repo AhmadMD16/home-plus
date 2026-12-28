@@ -269,12 +269,12 @@ static void draw_clock(Uint8 alpha, int backdrop)
         cx += dx * k;
         cy += dy * k;
     }
-    float open = S.sheet.page == PAGE_FORECAST ? S.sheet.t : S.cc.t;
+    float open = S.cc.t;
     float x = cx - pw / 2, y = cy - ph / 2, o = fminf(fmaxf(open, 0), 1) * (1 - g);
     /* With the Control Center open the time stands at its left edge; on the way there and back the capsule
      * reaches to it, so the time is never outside it. (With Reduce Motion it's there at once.) */
     float time_x = x + 24 * sc;
-    time_x += (cc_grid_x() - time_x) * (S.reduce_motion && S.sheet.page!=PAGE_FORECAST ? (float)S.cc.open : fminf(fmaxf(open, 0), 1));
+    time_x += (cc_grid_x() - time_x) * (S.reduce_motion ? (float)S.cc.open : fminf(fmaxf(open, 0), 1));
     float px = S.reduce_motion ? x : fminf(x, time_x - 24 * sc), plate = x + pw - px;
     if (k > 0.01f && !backdrop) r_shadow(px, y, plate, ph, ph / 2, 16, 6, 0.35f * k * alpha / 255.0f);
     panel(backdrop, px, y, plate, ph, ph / 2, 1, k, alpha / 255.0f * (1 - o));
