@@ -1,0 +1,5 @@
+export HOMEPLUS_PREVIEW_INPUTS=1 WX="$X/screens" HP_FRAMES="$X/frames" TZ=Europe/Stockholm HOMEPLUS_PREVIEW_PREFS='{"inputsRow":true,"hdmi2":"JBL Ljudpanel","hdmi3":"TV BOX","clock24":true,"dateStyle":2,"wrapApps":true,"weather":{"enabled":true,"latitude":57.78,"longitude":14.16,"name":"Jönköping"}}'
+source "$X/env.sh"
+export HOMEPLUS_SCREENSHOT="$X/temp.png" HOMEPLUS_SCREENSHOT_MS=900000
+ulimit -c 0
+timeout 75 native/build/host/demo

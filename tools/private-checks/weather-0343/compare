@@ -1,0 +1,9 @@
+set -eu
+export HP_AB_WEATHER=1
+for v in hp342 hp343 hp343 hp342 hp343 hp342 hp342 hp343;do
+ HOMEPLUS_SERVICE_BIN="$PWD/../$v/service/build/linux/homeplus-service" bash "$X/run-enabled" "$v"
+done
+for v in hp343 hp342 hp342 hp343; do
+ HP_AB_START_ONLY=1 HOMEPLUS_SERVICE_BIN="$PWD/../$v/service/build/linux/homeplus-service" bash "$X/run-enabled" "$v" "$v" "$v"
+done
+python3 "$X/measure.py" "$X"

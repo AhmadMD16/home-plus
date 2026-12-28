@@ -437,7 +437,10 @@ void weather_draw(Uint8 alpha, int backdrop)
     Uint8 a = alpha * (1-fmaxf(0,S.cc.t));
     S.weather_width=(int)w;
     /* The expanded pill is the only copy, including in the blur pass. */
-    if (S.sheet.page == PAGE_FORECAST) return;
+    if (S.sheet.page == PAGE_FORECAST) {
+        a = (Uint8)(a * (1 - smooth01(0,.42f,S.sheet.t)));
+        if (!a) return;
+    }
     int selected=S.zone==ZONE_TOP && S.top_index==TOP_WEATHER && !S.cc.open;
     panel(backdrop,x,y,w,BAR,BAR/2,1,S.top_s[TOP_WEATHER],a/255.f);
     if (selected) r_shape(x-5,y-5,w+10,BAR+10,BAR/2+5,255,255,255,a,S.strong_focus ? 6 : 3,1,1);
@@ -445,138 +448,119 @@ void weather_draw(Uint8 alpha, int backdrop)
     draw_text(l->tex,l->w,l->h,x+BAR+4,y+(BAR-l->h)*.5f,a);
 }
 
-static Label forecast[5][4];
+/* The same four-unit footprint and transform as the quick controls.
+ * Only create text on open or on a scheduled weather update. */
+static Label forecast[5][4], summary[4];
 
 void forecast_clear(void)
 {
-    for (int i=0;i<5;i++) for (int j=0;j<4;j++) tex_free(&forecast[i][j].tex);
+    for (int j=0;j<4;j++) {
+        tex_free(&summary[j].tex);
+        for (int i=0;i<5;i++) tex_free(&forecast[i][j].tex);
+    }
+}
+
+static void label_make(Label *l,const char *s,int px,int width)
+{
+    l->tex=text_fit(S.f_semi,px+S.large_text*2,px-3,s,width,&l->w,&l->h);
 }
 
 void forecast_open(void)
 {
-    /* A scheduled refresh can replace the labels mid-transition. */
-    float progress = S.sheet.page == PAGE_FORECAST ? S.sheet.t : 0;
-    int folding = S.sheet.folding;
-    char line[272];
-    text_fmt(line,sizeof line,"%s  ·  %s",WX.city.name,T("Forecast"));
-    sheet_open(line);
-    S.sheet.wide=1;
+    int refresh = S.sheet.page==PAGE_FORECAST;
+    float t=refresh ? S.sheet.t : 0, v=refresh ? S.sheet.tv : 0;
+    int folding=refresh && S.sheet.folding, index=refresh ? S.sheet.index : 0;
+    char title[224];
+    text_fmt(title,sizeof title,"%s · %s",WX.city.name,T("Forecast"));
+    sheet_open(title);
     S.sheet.page=PAGE_FORECAST;
-    S.sheet.t = S.reduce_motion ? 1 : progress;
-    S.sheet.folding = folding;
-    if (!progress) {
-        S.sheet.px = weather_right() - S.weather_width;
-        S.sheet.py = TOP_Y;
-        S.sheet.pw = S.weather_width;
-        S.sheet.ph = BAR;
-    }
-    if (WX.ready && WX.ndays) {
-        text_fmt(line,sizeof line,T("Now %d°  ·  %s  ·  Chance of precipitation"),WX.temp,conditions());
-        sheet_body(line);
-        for (int i=0;i<WX.ndays;i++) {
-            struct Day d=WX.days[i];
-            char label[4][48];
-            if (!i) snprintf(label[0],48,"%s",T("Today"));
-            else personal_date(label[0],48,0,1,1,d.dow,4);
-            snprintf(label[1],48,"%d°",d.hi);
-            snprintf(label[2],48,"%d°",d.lo);
-            if (d.rain>=0) snprintf(label[3],48,"%d%%",d.rain);
-            else strcpy(label[3],"–");
-            int px[4]={26,39,26,26};
-            for (int j=0;j<4;j++) {
-                Label *l=&forecast[i][j];
-                l->tex=text_fit(S.f_semi,px[j]+3*S.large_text,21,label[j],140,&l->w,&l->h);
-            }
-        }
-    } else sheet_body(T("Weather unavailable. Retrying later."));
-    sheet_body(T("Open-Meteo  ·  GeoNames"));
-    sheet_add(T("Back"),ACT_CANCEL,0,0);
-}
-
-/* Run on the normal frame clock. No spring overshoot, timer or idle wakeup.
- * Retain the same labels when Back reverses a partly open panel. */
-void forecast_step(float dt, int *anim)
-{
-    if (S.sheet.folding) {
-        S.sheet.t -= dt / 0.19f;
-        if (S.reduce_motion || S.sheet.t <= 0 || !S.weather_width) {
-            sheet_close();
-            return;
-        }
-    } else {
-        if (S.sheet.t >= 1) return;
-        S.sheet.t = S.reduce_motion ? 1 : fminf(1, S.sheet.t + dt / 0.24f);
-    }
-    if (S.sheet.t < 1) *anim = 1;
-}
-
-static void forecast_days(float center, float y, Uint8 alpha)
-{
-    if (!WX.ndays) return;
-    float pitch=820.f/WX.ndays;
+    S.sheet.t=S.reduce_motion ? 1 : t;
+    S.sheet.tv=v;
+    S.sheet.folding=folding;
+    char temp[32];
+    snprintf(temp,sizeof temp,"%d°",WX.temp);
+    label_make(&summary[0],WX.ready ? temp : "–",46,254);
+    label_make(&summary[1],WX.city.name,26,254);
+    label_make(&summary[2],WX.ready ? conditions() : T("Weather unavailable. Retrying later."),21,254);
+    label_make(&summary[3],"Open-Meteo · GeoNames",16,405);
+    static const char *const sv[]={"Söndag","Måndag","Tisdag","Onsdag","Torsdag","Fredag","Lördag"};
+    static const char *const en[]={"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"};
     for (int i=0;i<WX.ndays;i++) {
-        float x=center+(i-(WX.ndays-1)*.5f)*pitch;
-        r_shape(x-pitch*.5f+6,y,pitch-12,274,28,150,203,255,i ? alpha/7 : alpha/4,0,1,1);
-        weather_icon(x,y+87,68,alpha,WX.days[i].code,1);
-        const int cy[]={31,151,195,240};
-        for (int j=0;j<4;j++) {
-            Label *l=&forecast[i][j];
-            r_image(l->tex,x-l->w*.5f,y+cy[j]-l->h*.5f,l->w,l->h,j==3 ? 142 : 255,j==3 ? 214 : 255,255,
-                j==2 && !S.high_contrast ? alpha*3/4 : alpha,0);
-        }
+        struct Day d=WX.days[i];
+        const char *day= !i ? T("Today") : (!strcmp(lang_tag(),"sv") ? sv : en)[d.dow];
+        char lo[24], hi[24], rain[24];
+        snprintf(lo,sizeof lo,"%d°",d.lo);
+        snprintf(hi,sizeof hi,"%d°",d.hi);
+        if (d.rain<0) strcpy(rain,"–");
+        else snprintf(rain,sizeof rain,"%d%%",d.rain);
+        Label *l=forecast[i];
+        label_make(l,day,23,125);
+        label_make(l+1,rain,20,69);
+        label_make(l+2,lo,23,60);
+        label_make(l+3,hi,24,60);
+        SheetItem *it=&S.sheet.it[S.sheet.n++];
+        it->act=ACT_CANCEL;
+        text_fmt(it->spoken,sizeof it->spoken,"%s, %s, %s, %s",day,lo,hi,rain);
     }
+    if (!WX.ndays) sheet_add(T("Back"),ACT_CANCEL,0,0);
+    if (index<S.sheet.n) S.sheet.index=index;
 }
 
-/* One surface, anchored at the weather pill's top right. Width leads height
- * slightly. Only show each row once it fits, without stretching any glyphs. */
-void forecast_draw(float width, float height)
+void forecast_step(float dt,int *anim)
 {
-    float t = S.sheet.t, expand = smooth01(0, .69f, t), drop = smooth01(0, .86f, t);
-    float small = S.weather_width ? S.weather_width : width;
-    float w = small + (width - small) * expand, h = BAR + (height - BAR) * drop;
-    float x = weather_right() - w, y = TOP_Y, cx = x + w * .5f;
-    float radius = BAR * .5f + (SHEET_BH * .5f + PAD - BAR * .5f) * drop;
-    S.sheet.px = x; S.sheet.py = y; S.sheet.pw = w; S.sheet.ph = h; S.sheet.pr = radius;
+    if (S.sheet.folding && (S.reduce_motion || !S.weather_width)) { sheet_close(); return; }
+    if (S.reduce_motion) { S.sheet.t=1; S.sheet.tv=0; return; }
+    spring(&S.sheet.t,&S.sheet.tv,S.sheet.folding ? 0 : 1,S.sheet.folding ? .30f : .42f,1,dt,anim);
+    if (S.sheet.folding && S.sheet.t<.004f) sheet_close();
+}
 
-    float focus = S.top_s[TOP_WEATHER] * (1 - expand);
-    glass_shadow(x, y, w, h, radius, 60, 24, .45f * drop);
-    Glass g = { x, y, w, h, radius, 1, 1, -.6f, -.8f, focus, 1, SHEET_TINT };
-    /* The outer day may sit above a bright app logo. */
-    g.ta = (Uint8)((g.ta + 36) * expand);
-    if (focus > .01f) { g.light_x = S.light_x; g.light_y = S.light_y; }
+static void ink(Label *l,float x,float cy,Uint8 r,Uint8 g,Uint8 b,Uint8 a)
+{
+    r_image(l->tex,x,cy-l->h*.5f,l->w,l->h,r,g,b,a,0);
+}
+
+void forecast_draw(void)
+{
+    float t=fminf(1,fmaxf(0,S.sheet.t)), scale,dx,dy;
+    cc_transform(t,&scale,&dx,&dy);
+    float x=cc_grid_x(), y=cc_grid_y(), w=RIGHT-x;
+    S.sheet.px=x*scale+dx; S.sheet.py=y*scale+dy;
+    S.sheet.pw=w*scale; S.sheet.ph=(WX_HEAD+WX_STRIDE*S.sheet.n)*scale;
+    Uint8 a=(Uint8)(255*cc_fade(t));
+    if (!a) return;
+    r_transform(scale,dx,dy);
+    Glass g={x,y,w,WX_HEAD,44,1,1,-.6f,-.8f,0,a/255.f,12,17,26,157};
+    glass_shadow(x,y,w,WX_HEAD,44,30,10,.34f*g.alpha);
     glass(&g);
-
-    /* Move the actual icon into the heading. Leave all the space to long titles. */
-    float place = smooth01(0, .60f, t);
-    float shift = WX.ready && width - S.sheet.tw >= 152 ? 32 : 0;
-    float ix = cx - small*.5f + BAR * .55f, iy = y + BAR * .5f;
-    float sy = y + PAD + S.sheet.th * .5f;
-    float tx = cx - S.sheet.tw * .5f + shift;
-    Uint8 compact = (Uint8)(255 * (1 - smooth01(.15f, .39f, t)));
-    if (compact && WX.ready) {
-        r_shape(x-5, y-5, w+10, h+10, radius+5, 255, 255, 255, compact, S.strong_focus ? 6 : 3, 1, 1);
-        draw_text(WX.info.tex, WX.info.w, WX.info.h, cx - small*.5f + BAR + 4,
-                  iy + (sy-iy)*place - WX.info.h*.5f, compact);
+    if (WX.ready) weather_icon(x+76,y+70,104,a,WX.code,WX.day);
+    ink(summary,x+149,y+32,255,255,255,a);
+    ink(summary+1,x+149,y+80,255,255,255,a);
+    ink(summary+2,x+149,y+113,210,220,232,a);
+    y+=WX_HEAD+WX_GAP;
+    for (int i=0;i<S.sheet.n;i++,y+=WX_STRIDE) {
+        int f=i==S.sheet.index;
+        float cy=y+WX_ROW*.5f;
+        if (f) {
+            r_shape(x,y,w,WX_ROW,WX_ROW/2,246,247,250,a,0,1,1);
+            if (S.strong_focus) r_shape(x-4,y-4,w+8,WX_ROW+8,WX_ROW/2+4,255,255,255,a,3,1,1);
+        } else {
+            g.y=y; g.h=WX_ROW; g.radius=WX_ROW/2;
+            glass(&g);
+        }
+        if (!WX.ndays) {
+            SheetItem *it=&S.sheet.it[0];
+            r_image(it->tex,x+(w-it->w)*.5f,cy-it->h*.5f,it->w,it->h,22,25,30,a,0);
+            continue;
+        }
+        Label *l=forecast[i];
+        int c=f ? 23 : 255;
+        ink(l,x+23,cy,c,c,c,a);
+        if (f) r_shape(x+148,cy-22,49,44,22,197,214,230,a,0,1,1);
+        weather_icon(x+172,cy,42,a,WX.days[i].code,1);
+        ink(l+1,x+240-l[1].w*.5f,cy,f?0:145,f?85:218,f?142:255,a);
+        ink(l+2,x+336-l[2].w,cy,c,c,c,S.high_contrast ? a : a*4/5);
+        ink(l+3,x+w-23-l[3].w,cy,c,c,c,a);
     }
-    if (WX.ready && (shift || compact)) {
-        float target = shift ? fmaxf(x + 36, tx - 40) : ix;
-        weather_icon(ix + (target-ix)*smooth01(.12f, .58f, t), iy + (sy-iy)*place, BAR*.72f + (52-BAR*.72f)*place,
-                     shift ? 255 : compact, WX.code, WX.day);
-    }
-    if (t <= .39f) return;
-    if (w >= S.sheet.tw + shift*2 + 32)
-        draw_text(S.sheet.title, S.sheet.tw, S.sheet.th, tx, y+PAD, (Uint8)(TEXT_STATIC * smooth01(.39f, .57f, t)));
-    float row = y + PAD + S.sheet.th + 24;
-    for (int i = 0; i < S.sheet.nbody; i++) {
-        if (w >= S.sheet.bw[i] + 32 && row + S.sheet.bh[i] + 20 <= y + h)
-            draw_text(S.sheet.body[i], S.sheet.bw[i], S.sheet.bh[i], cx - S.sheet.bw[i]*.5f, row,
-                      (Uint8)(TEXT_SECONDARY * smooth01(.42f, .67f, t)));
-        row += S.sheet.bh[i] + 6;
-    }
-    if (S.sheet.nbody) row += 18;
-    if (row + 286 <= y + h && w >= 852)
-        forecast_days(cx, row, (Uint8)(255 * smooth01(.60f, .86f, t)));
-    if (t > FORECAST_BUTTON_AT && S.sheet.n)
-        draw_sheet_button(&S.sheet.it[0], 1, x + PAD, row + 300, w - 2*PAD, 1,
-                          (Uint8)(255 * smooth01(FORECAST_BUTTON_AT, 1, t)));
+    ink(summary+3,x+(w-summary[3].w)*.5f,y+11,235,240,246,a);
+    r_transform(1,0,0);
 }

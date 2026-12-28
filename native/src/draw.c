@@ -257,6 +257,9 @@ void preview_tile(int index, int look, float x, float y, float w, float h, Uint8
 static void draw_clock(Uint8 alpha, int backdrop)
 {
     if (!alpha) return;
+    /* Forecast glass only covers the area below the clock. Leaving the moving
+     * header out of its backdrop lets the same blurred scene serve every frame. */
+    if (backdrop && S.sheet.page==PAGE_FORECAST) return;
     weather_draw(alpha, backdrop);
     float k = S.top_s[TOP_SETTINGS], g = fminf(fmaxf(k, 0), 1), sc = 1 + 0.08f * k;
     float w0 = top_w(), pw = w0 * sc, ph = BAR * sc, cx = top_x() + w0 / 2, cy = TOP_Y + BAR / 2.0f;
@@ -266,11 +269,12 @@ static void draw_clock(Uint8 alpha, int backdrop)
         cx += dx * k;
         cy += dy * k;
     }
-    float x = cx - pw / 2, y = cy - ph / 2, o = fminf(fmaxf(S.cc.t, 0), 1) * (1 - g);
+    float open = S.sheet.page == PAGE_FORECAST ? S.sheet.t : S.cc.t;
+    float x = cx - pw / 2, y = cy - ph / 2, o = fminf(fmaxf(open, 0), 1) * (1 - g);
     /* With the Control Center open the time stands at its left edge; on the way there and back the capsule
      * reaches to it, so the time is never outside it. (With Reduce Motion it's there at once.) */
     float time_x = x + 24 * sc;
-    time_x += (cc_grid_x() - time_x) * (S.reduce_motion ? (float)S.cc.open : fminf(fmaxf(S.cc.t, 0), 1));
+    time_x += (cc_grid_x() - time_x) * (S.reduce_motion && S.sheet.page!=PAGE_FORECAST ? (float)S.cc.open : fminf(fmaxf(open, 0), 1));
     float px = S.reduce_motion ? x : fminf(x, time_x - 24 * sc), plate = x + pw - px;
     if (k > 0.01f && !backdrop) r_shadow(px, y, plate, ph, ph / 2, 16, 6, 0.35f * k * alpha / 255.0f);
     panel(backdrop, px, y, plate, ph, ph / 2, 1, k, alpha / 255.0f * (1 - o));

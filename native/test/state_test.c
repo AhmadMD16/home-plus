@@ -396,6 +396,28 @@ static void test_inputs_row(void)
           && !strcmp(S.apps[S.inputs[0]].id, "com.webos.app.livetv") && !strcmp(S.apps[S.inputs[1]].id, "com.webos.app.hdmi2")
           && !strcmp(S.apps[S.inputs[2]].id, "com.webos.app.hdmi2#11#2300"),
           "plugged in again: a capsule, in the row's order, no rebuild and no picture asked again");
+    personal_page(PAGE_VISIBLE_INPUTS,2);
+    check(S.sheet.n==6 && S.sheet.it[2].check,"default shows each connected port");
+    personal_action(ACT_MORE,S.sheet.it[2].arg);
+    check(strstr(posted,"\"hiddenInputMask\":4") && asked.tag==TAG_MORE,"toggle HDMI 2 only");
+    Result saved={.tag=TAG_MORE,.index=asked.index,.status=200,.body="{\"hiddenInputMask\":4}"};
+    personal_result(&saved);
+    check(S.ninputs==1 && !S.sheet.it[2].check && S.sheet.it[0].check &&
+          !strcmp(S.apps[S.inputs[0]].id,"com.webos.app.livetv"),"port and child hidden, live TV remains");
+    S.zone=ZONE_INPUTS;
+    personal_action(ACT_MORE,S.sheet.it[0].arg);
+    saved.body="{\"hiddenInputMask\":5}";
+    personal_result(&saved);
+    check(!S.ninputs && S.zone==ZONE_GRID && S.nitems==1,"all hidden focus safe");
+    personal_action(ACT_MORE,S.sheet.it[2].arg);
+    saved.body="{\"hiddenInputMask\":1}";
+    personal_result(&saved);
+    check(S.ninputs==2 && S.sheet.it[2].check && !S.sheet.it[0].check,"restore HDMI and CEC");
+    personal_action(ACT_MORE,S.sheet.it[0].arg);
+    saved.body="{\"hiddenInputMask\":0}";
+    personal_result(&saved);
+    check(S.ninputs==3,"restore entire row");
+    sheet_close();
     S.apps[ni].icon_tex = NULL;
     S.zone = ZONE_GRID;
     S.zone = ZONE_INPUTS;
@@ -1804,10 +1826,10 @@ static void test_wallpaper(void)
 
     /* Settings: the Wallpaper row, and with a wallpaper and a TMDB key the choice between it and Trending Now */
     settings_page(PAGE_DISPLAY, 0);
-    check(S.sheet.n == 10 && S.sheet.it[6].act == ACT_WALLPAPER, "Display & OLED has a Wallpaper row");
+    check(S.sheet.n == 11 && S.sheet.it[6].act == ACT_WALLPAPER, "Display & OLED has a Wallpaper row");
     S.tmdb_configured = 1;
     settings_page(PAGE_DISPLAY, 0);
-    check(S.sheet.n == 10, "no choice to make without a wallpaper");
+    check(S.sheet.n == 11, "no choice to make without a wallpaper");
 
     /* its row, with none: the phone's page for a picture (actions.c posts /api/keys/open; here its answer) */
     S.at_page = PAGE_DISPLAY, S.at_index = 6;
@@ -1824,7 +1846,7 @@ static void test_wallpaper(void)
     answer(TAG_WALLPAPER, 0, asked.generation, 200, is_first);
     check(!strcmp(S.wall_path, first) && S.sheet.open && S.sheet.page == PAGE_DISPLAY && S.sheet.index == 6 && S.keys_for == SRC_NONE && S.toast_tex,
           "the picture sent is in: back on its row, and it says so");
-    check(S.sheet.n == 11 && S.sheet.it[7].act == ACT_ARTLESS && settings_steps(ACT_ARTLESS) && !settings_steps(ACT_WALLPAPER),
+    check(S.sheet.n == 12 && S.sheet.it[7].act == ACT_ARTLESS && settings_steps(ACT_ARTLESS) && !settings_steps(ACT_WALLPAPER),
           "with a wallpaper and a TMDB key, Apps Without Artwork chooses between them");
 
     /* the same picture sent again is the same address: the page still closes */
@@ -1846,13 +1868,13 @@ static void test_wallpaper(void)
     wall_action(2);
     check(!S.wall_path[0] && !strcmp(asked.path, "/api/wallpaper") && asked.tag == TAG_WALLPAPER && asked.generation == S.wall_req &&
           !strcmp(posted, "{\"remove\":true}"), "Remove Wallpaper tells the service");
-    check(S.sheet.page == PAGE_DISPLAY && S.sheet.index == 6 && S.sheet.n == 10, "and its row says so, with no choice left to make");
+    check(S.sheet.page == PAGE_DISPLAY && S.sheet.index == 6 && S.sheet.n == 11, "and its row says so, with no choice left to make");
     Result failed = { 0 };
     failed.kind = JOB_POST, failed.tag = TAG_WALLPAPER, failed.generation = S.wall_req;
     handle_result(&failed);
     check(!strcmp(asked.path, "/api/wallpaper") && asked.generation == S.wall_req, "it didn't reach the service: Home+ asks how things are");
     answer(TAG_WALLPAPER, 0, asked.generation, 200, is_first);
-    check(!strcmp(S.wall_path, first) && S.sheet.page == PAGE_DISPLAY && S.sheet.n == 11, "and the page on show says there's still one");
+    check(!strcmp(S.wall_path, first) && S.sheet.page == PAGE_DISPLAY && S.sheet.n == 12, "and the page on show says there's still one");
 
     /* a picture that can't be had: the glow, as with no wallpaper */
     sheet_close();
@@ -2110,14 +2132,14 @@ static void test_wallpaper_album(void)
 
     /* Settings: New Picture, under Wallpaper, only with an album; on show, the rows follow */
     settings_page(PAGE_DISPLAY, 6);
-    check(S.sheet.n == 10 && S.sheet.it[6].act == ACT_WALLPAPER, "with a picture from a phone, no New Picture");
+    check(S.sheet.n == 11 && S.sheet.it[6].act == ACT_WALLPAPER, "with a picture from a phone, no New Picture");
     answer(TAG_EVENTS, 0, 0, 200, event);
     answer(TAG_WALLPAPER, 0, asked.generation, 200, is_first);
-    check(S.wall_from_album && S.sheet.n == 11 && S.sheet.index == 6 && S.sheet.it[7].act == ACT_WALL_EVERY && settings_steps(ACT_WALL_EVERY),
+    check(S.wall_from_album && S.sheet.n == 12 && S.sheet.index == 6 && S.sheet.it[7].act == ACT_WALL_EVERY && settings_steps(ACT_WALL_EVERY),
           "with an album, New Picture is under it, and Left and Right change it");
     S.tmdb_configured = 1;
     settings_page(PAGE_DISPLAY, 6);
-    check(S.sheet.n == 12 && S.sheet.it[7].act == ACT_WALL_EVERY && S.sheet.it[8].act == ACT_ARTLESS, "and Apps Without Artwork after it");
+    check(S.sheet.n == 13 && S.sheet.it[7].act == ACT_WALL_EVERY && S.sheet.it[8].act == ACT_ARTLESS, "and Apps Without Artwork after it");
     check(!strcmp(wall_every(), "Every Day"), "every day, unless it was chosen");
     answer(TAG_PREFS, 0, 0, 200, "{\"wallpaperMinutes\":15}");
     check(!strcmp(wall_every(), "Every 15 Minutes"), "every 15 minutes");
@@ -2190,7 +2212,7 @@ static void test_wallpaper_album(void)
     /* an album from the phone: the page closes on the row with its first picture, whose name may be empty */
     answer(TAG_EVENTS, 0, 0, 200, event);
     answer(TAG_WALLPAPER, 0, asked.generation, 200, nameless);
-    check(S.sheet.page == PAGE_DISPLAY && S.sheet.index == 6 && S.sheet.n == 12 && !strcmp(said, "Wallpaper saved") && S.wall_from_album && !S.wall_album[0],
+    check(S.sheet.page == PAGE_DISPLAY && S.sheet.index == 6 && S.sheet.n == 13 && !strcmp(said, "Wallpaper saved") && S.wall_from_album && !S.wall_album[0],
           "an album's first picture closes the phone's page, back on its row");
     wall_action(0);
     check(S.sheet.n == 4 && sheet_says("From your Immich album."), "an album with no name is an album too");
@@ -2199,17 +2221,17 @@ static void test_wallpaper_album(void)
     settings_page(PAGE_DISPLAY, 6);
     answer(TAG_EVENTS, 0, 0, 200, event);
     answer(TAG_WALLPAPER, 0, asked.generation, 200, "{\"set\":true,\"path\":\"/wallpaper/fedcba9876543210\"}");
-    check(!strcmp(S.wall_path, second) && !S.wall_from_album && S.sheet.n == 11 && S.sheet.it[7].act == ACT_ARTLESS,
+    check(!strcmp(S.wall_path, second) && !S.wall_from_album && S.sheet.n == 12 && S.sheet.it[7].act == ACT_ARTLESS,
           "the same picture and no album any more: New Picture goes");
     answer(TAG_EVENTS, 0, 0, 200, event);
     answer(TAG_WALLPAPER, 0, asked.generation, 200, is_second);
-    check(S.sheet.n == 12, "and comes back with one");
+    check(S.sheet.n == 13, "and comes back with one");
 
     /* Remove Wallpaper forgets the album, and the apps ask again (Trending Now may come instead); so with a first one */
     S.at_page = PAGE_CONFIRM, S.at_index = 2, S.at_parent_index = 6;
     S.apps[0].feat = 3, S.apps[0].feat_refresh = 0;
     wall_action(2);
-    check(!S.wall_path[0] && !S.wall_from_album && !S.wall_album[0] && !strcmp(posted, "{\"remove\":true}") && S.sheet.n == 10,
+    check(!S.wall_path[0] && !S.wall_from_album && !S.wall_album[0] && !strcmp(posted, "{\"remove\":true}") && S.sheet.n == 11,
           "Remove Wallpaper: no picture, no album, neither row");
     check(S.apps[0].feat_refresh, "with no wallpaper any more, the apps ask about their Top Shelf again");
     answer(TAG_WALLPAPER, 0, asked.generation, 200, none);
@@ -2288,28 +2310,29 @@ static void test_forecast_expand(int gen)
     weather_draw(255,0);
     check(S.weather_width>0,"weather pill measured");
     int initial = live_tex;
-    float w = S.weather_width, h = BAR;
     forecast_open();
     draw_sheet();
-    check(S.sheet.pw == w && S.sheet.ph == h && S.sheet.py == TOP_Y && S.sheet.px+w == weather_right(),
-          "frame zero is the small pill");
-    int made = tex_created, anim = 0;
-    for (int i=0; i<16; i++) {
-        anim = 0;
+    float w=S.sheet.pw, h=S.sheet.ph;
+    check(S.sheet.n==5 && w<RIGHT-cc_grid_x(),"five vertical rows start at quick control scale");
+    int made=tex_created,anim=0;
+    float tcc=0,vcc=0;
+    for (int i=0;i<55;i++) {
+        anim=0;
         forecast_step(1.f/60,&anim);
+        int moving=0;
+        spring(&tcc,&vcc,1,.42f,1,1.f/60,&moving);
         weather_draw(255,1);
         draw_sheet();
-        check(S.sheet.pw>=w && S.sheet.ph>=h && S.sheet.px+S.sheet.pw==weather_right() && S.sheet.py==TOP_Y,
-              "only the left and lower edges move");
-        w = S.sheet.pw; h = S.sheet.ph;
+        check(S.sheet.t==tcc && S.sheet.pw>=w && S.sheet.ph>=h &&
+              fabsf(S.sheet.px+S.sheet.pw-RIGHT)<.01f,"same anchored spring as control center");
+        w=S.sheet.pw;h=S.sheet.ph;
     }
-    check(!anim && S.sheet.t==1 && w>=900 && h>500,"full forecast rests");
+    check(!anim && S.sheet.t==1 && w==RIGHT-cc_grid_x() && h==5*CC_U+4*CC_G && S.sheet.py==cc_grid_y(),"same footprint as five rows of controls");
     sheet_dismiss();
-    for (int i=0; i<13 && S.sheet.open; i++) {
-        forecast_step(1.f/60,&anim);
-        draw_sheet();
+    for (int i=0;i<45 && S.sheet.open;i++) {
+        forecast_step(1.f/60,&anim);draw_sheet();
         check(S.sheet.pw<=w && S.sheet.ph<=h,"Back folds the same surface");
-        w = S.sheet.pw; h = S.sheet.ph;
+        w=S.sheet.pw;h=S.sheet.ph;
     }
     check(!S.sheet.open && !S.ghost.on && S.top_index==TOP_WEATHER && live_tex==initial,
           "close keeps focus and frees forecast textures exactly once");
@@ -2323,7 +2346,7 @@ static void test_forecast_expand(int gen)
     weather_result(&five);
     weather_draw(255,0);
     check(S.sheet.t==t && S.sheet.folding,"data refresh preserves the closing direction and progress");
-    forecast_step(.1f,&anim);
+    for(int i=0;i<40 && S.sheet.open;i++) forecast_step(.016f,&anim);
     check(!S.sheet.open && !S.sheet.folding && live_tex==initial,"Back during opening releases the labels");
     S.reduce_motion=1;
     forecast_open();
@@ -2456,7 +2479,7 @@ int main(void)
 
     reset();
     settings_page(PAGE_DISPLAY,0);
-    check(S.sheet.it[8].act==ACT_LOOP && S.sheet.it[9].act==ACT_SAVER,"extra controls after existing rows");
+    check(S.sheet.it[8].arg==PAGE_VISIBLE_INPUTS && S.sheet.it[9].act==ACT_LOOP && S.sheet.it[10].act==ACT_SAVER,"extra controls after existing rows");
     cJSON *more=cJSON_Parse("{\"dateStyle\":3,\"wrapApps\":true,\"shelfSeconds\":5,\"loopShelf\":false,\"saverMode\":2}");
     personal_read(more);
     cJSON_Delete(more);

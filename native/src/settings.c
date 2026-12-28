@@ -144,7 +144,7 @@ static void row(const char *label, const char *value, Action act, int arg, int c
  * focus on page index (shown on the right); any other page has focus on its row index. */
 void settings_page(int page, int index)
 {
-    if (page>=PAGE_PORTS && page<=PAGE_CHANNELS) { personal_page(page,index); return; }
+    if (page>=PAGE_PORTS && page<=PAGE_VISIBLE_INPUTS) { personal_page(page,index); return; }
     if (page >= PAGE_WEATHER && page <= PAGE_OFFER) { weather_page(page, index); return; }
     if (page >= PAGE_GUIDE) { design_page(page, index); return; }
     if (page == PAGE_WELCOME) { /* the welcome steps (setup.c): their choices are Settings' own */
@@ -223,6 +223,7 @@ void settings_page(int page, int index)
             row(T("Apps Without Artwork"), S.artless_trending ? T("Trending Now") : T("Wallpaper"), ACT_ARTLESS, 0, 0,
                 T("Your wallpaper, or what\xE2\x80\x99s trending now from TMDB."));
         row(T("Inputs Row"), S.inputs_off ? T("Off") : T("On"), ACT_INPUTS_ROW, 0, 0, T("Live TV and the inputs in use, above your apps."));
+        row(T("Inputs on Home"),"",ACT_MORE,PAGE_VISIBLE_INPUTS,1,T("Choose which HDMI shortcuts and Live TV appear above your apps."));
         row(T("Loop recommendations"),S.stop_last ? T("Off") : T("On"),ACT_LOOP,0,0,T("Return to the first card after the last."));
         row(T("Screen saver"),S.saver==1 ? T("Screen Off") : S.saver==2 ? T("TV saver · Aerial") : T("Black screen"),ACT_SAVER,0,0,T("Starts after the screen timeout. Press Back to return."));
         break;

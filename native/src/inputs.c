@@ -20,6 +20,16 @@ void inputs_rebuild(void)
     S.ninputs = 0;
     for (int i = 0; i < S.napps && S.ninputs < MAX_INPUTS && !S.inputs_off; i++) {
         if (!S.apps[i].input || is_hidden(S.apps[i].id)) continue; /* (one hidden while it was a tile stays hidden) */
+        if (S.hidden_inputs) {
+            const char *id = S.apps[i].id;
+            static const char prefix[] = "com.webos.app.hdmi";
+            if ((S.hidden_inputs & 1) && !strcmp(id,"com.webos.app.livetv")) continue;
+            if (!strncmp(id,prefix,sizeof prefix-1)) {
+                const char *p = id + sizeof prefix-1;
+                if (*p >= '1' && *p <= '4' && (!p[1] || p[1]=='#') &&
+                    (S.hidden_inputs & (1u << (*p-'0')))) continue;
+            }
+        }
         int k = S.ninputs++;
         for (; k > 0 && S.apps[S.inputs[k - 1]].row > S.apps[i].row; k--) S.inputs[k] = S.inputs[k - 1];
         S.inputs[k] = i;

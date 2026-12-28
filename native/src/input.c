@@ -548,7 +548,13 @@ int sheet_button_at(int mx, int my, int *outside)
 {
     *outside = mx < S.sheet.px || mx > S.sheet.px + S.sheet.pw || my < S.sheet.py || my > S.sheet.py + S.sheet.ph;
     if (*outside || !S.sheet.n || S.sheet.split) return -1;
-    if (S.sheet.page == PAGE_FORECAST && (S.sheet.folding || S.sheet.t <= FORECAST_BUTTON_AT)) return -1;
+    if (S.sheet.page == PAGE_FORECAST) {
+        if (S.sheet.folding || S.sheet.t < .12f || S.sheet.pw <= 0) return -1;
+        float y = (my - S.sheet.py) * (4*CC_U+3*CC_G) / S.sheet.pw - WX_HEAD - WX_GAP;
+        if (y < 0) return -1;
+        int i = (int)(y / WX_STRIDE);
+        return i < S.sheet.n && y - i*WX_STRIDE < WX_ROW ? i : -1;
+    }
     int nfoot = sheet_footer(), nlist = S.sheet.n - nfoot, rows = sheet_rows(nfoot);
     float step = SHEET_BH + SHEET_GAP, y0 = S.sheet.py + sheet_head(), list_h = rows * step;
     if (mx < S.sheet.px + PAD || mx > S.sheet.px + S.sheet.pw - PAD) return -1;

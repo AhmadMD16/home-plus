@@ -36,6 +36,7 @@ static int option(cJSON *o,const char *name,int max)
 
 void personal_read(cJSON *o)
 {
+    S.hidden_inputs=option(o,"hiddenInputMask",31);
     S.wrap_apps=cJSON_IsTrue(cJSON_GetObjectItem(o,"wrapApps"));
     S.stop_last=cJSON_IsFalse(cJSON_GetObjectItem(o,"loopShelf"));
     S.fast_shelf=jnum(o,"shelfSeconds")==5;
@@ -48,7 +49,7 @@ void personal_read(cJSON *o)
     }
 }
 
-enum { EXPORT=51, CONFIRM, RESTORE, PRIORITY, PREV, NEXT, APPLY, PORT=100, CHANNEL=200 };
+enum { EXPORT=51, CONFIRM, RESTORE, PRIORITY, PREV, NEXT, APPLY, PORT=100, SHOW_INPUT=110, CHANNEL=200 };
 #define PER_PAGE 40
 static void channels(int index)
 {
@@ -75,6 +76,30 @@ static void channels(int index)
 void personal_page(int page,int index)
 {
     if (page==PAGE_CHANNELS) { channels(index); return; }
+    if (page == PAGE_VISIBLE_INPUTS) {
+        sheet_open(T("Inputs on Home"));
+        S.sheet.page=page;
+        S.sheet.parent=PAGE_DISPLAY;
+        S.sheet.parent_index=menu.row;
+        S.sheet.wide=1;
+        sheet_body(S.inputs_off ? T("Turn on Inputs Row to see your selections.") :
+            T("Checked inputs appear when connected. OK changes visibility only on Home."));
+        for (int i=0;i<=4;i++) {
+            char label[256], id[32];
+            if (!i) snprintf(label,sizeof label,"%s",T("Live TV"));
+            else {
+                snprintf(id,sizeof id,"com.webos.app.hdmi%d",i);
+                App *a=app_by_id(id);
+                const char *name=S.ports[i-1][0] ? S.ports[i-1] : a ? a->device[0] ? a->device : a->title : "";
+                snprintf(label,sizeof label,"HDMI %d",i);
+                if (*name && strcmp(name,label)) snprintf(label,sizeof label,"HDMI %d   ·   %s",i,name);
+            }
+            sheet_add_choice(label,ACT_MORE,SHOW_INPUT+i,NULL,!(S.hidden_inputs & (1u<<i)));
+        }
+        sheet_add(T("Back"),ACT_UP,0,0);
+        S.sheet.index=index>=0 && index<S.sheet.n ? index : 0;
+        return;
+    }
     sheet_open(page==PAGE_PORTS ? T("HDMI names") : T("Backup and restore"));
     S.sheet.page=page;
     S.sheet.parent=PAGE_GENERAL;
@@ -141,13 +166,17 @@ void personal_action(Action a,int arg)
             cJSON_AddStringToObject(o,"accessibilityPreset","custom");
         }
         save(o,TAG_MORE,0);
-    } else if (arg==PAGE_CHANNELS || arg==PAGE_BACKUP || arg==PAGE_PORTS) {
+    } else if (arg==PAGE_CHANNELS || arg==PAGE_BACKUP || arg==PAGE_PORTS || arg==PAGE_VISIBLE_INPUTS) {
         menu.row=S.sheet.index;
         if (arg==PAGE_CHANNELS) {
             menu.n=-1; menu.page=0;
             net_get_json("/api/youtube/channels",TAG_CHANNELS,0,++menu.serial);
         }
         personal_page(arg,0);
+    } else if (arg>=SHOW_INPUT && arg<SHOW_INPUT+5) {
+        cJSON *o=cJSON_CreateObject();
+        cJSON_AddNumberToObject(o,"hiddenInputMask",S.hidden_inputs ^ (1u<<(arg-SHOW_INPUT)));
+        save(o,TAG_MORE,SHOW_INPUT);
     } else if (arg==CONFIRM) personal_page(PAGE_IMPORT,0);
     else if (arg==RESTORE || arg==EXPORT) {
         menu.pending=1;
@@ -195,7 +224,11 @@ void personal_result(Result *r)
         personal_read(o);
         S.shelf_still=cJSON_IsFalse(cJSON_GetObjectItem(o,"shelfTurns"));
         S.rail_next=0;
-        if (r->tag==TAG_HDMI) {
+        if (r->tag==TAG_MORE && r->index==SHOW_INPUT) {
+            inputs_rebuild();
+            if (S.sheet.page==PAGE_VISIBLE_INPUTS)
+                for (int i=0;i<5;i++) S.sheet.it[i].check=!(S.hidden_inputs & (1u<<i));
+        } else if (r->tag==TAG_HDMI) {
             apps_ask(); cc_ask(1);
             if (S.sheet.page==PAGE_CITY) personal_page(PAGE_PORTS,r->index);
         } else if (r->index==PRIORITY) {

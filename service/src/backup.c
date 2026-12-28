@@ -38,7 +38,7 @@ static cJSON *project(const cJSON *src)
     fields(out,src,"language",'s');
     fields(cJSON_AddObjectToObject(out,"layout"),js_get(src,"layout"),"order hidden",'a');
     fields(p,in,"sounds reduceMotion reduceTransparency ccBlurVideo inputsRow clock24 pixelShift calmColours shelfTurns highContrast showNames strongFocus slowRepeat pointerOff hideHints spoken wrapApps loopShelf",'b');
-    fields(p,in,"largeText columns holdMs pointerSpeed dimMinutes offMinutes iconTint wallpaperMinutes dateStyle shelfSeconds saverMode",'n');
+    fields(p,in,"largeText columns holdMs pointerSpeed dimMinutes offMinutes iconTint wallpaperMinutes dateStyle shelfSeconds saverMode hiddenInputMask",'n');
     fields(p,in,"iconLook iconTint accessibilityPreset topShelfDetails appsWithoutArtwork hdmi1 hdmi2 hdmi3 hdmi4",'s');
     fields(p,in,"hiddenRecommendations ytPriority",'a');
     if (cJSON_IsObject(w)) {

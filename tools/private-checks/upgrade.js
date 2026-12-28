@@ -1,4 +1,4 @@
-/* node tools/private-checks/upgrade.js /path/to/0.34.1/service/build/linux/homeplus-service */
+/* node tools/private-checks/upgrade.js /path/to/0.34.2/service/build/linux/homeplus-service */
 const {startService}=require('../../test/helpers');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 (async()=>{
@@ -8,8 +8,8 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
  try{
   fs.writeFileSync(path.join(dir,'apps.txt'),'netflix|Netflix,youtube.leanback.v4|YouTube');
   srv=await startService(dir,{HOMEPLUS_SERVICE_BIN:path.resolve(process.argv[2])});
-  assert.equal((await srv.call('GET','/api/status')).json.version,'0.34.1');
-  const prefs={iconLook:'clear',clock24:true,shelfTurns:false,sounds:false,weather:{enabled:true,latitude:57.78,longitude:14.16,name:'Jönköping'},wrapApps:true,saverMode:2,shelfSeconds:5,loopShelf:false,dateStyle:2,hdmi2:'Speldator',ytPriority:['UCabcdefghijklmnopqrstuv'],futureValue:42};
+  assert.equal((await srv.call('GET','/api/status')).json.version,'0.34.2');
+  const prefs={iconLook:'clear',clock24:true,shelfTurns:false,sounds:false,weather:{enabled:true,latitude:57.78,longitude:14.16,name:'Jönköping'},wrapApps:true,hiddenInputMask:2,inputsRow:true,saverMode:2,shelfSeconds:5,loopShelf:false,dateStyle:2,hdmi2:'Speldator',ytPriority:['UCabcdefghijklmnopqrstuv'],futureValue:42};
   assert.equal((await srv.call('POST','/api/prefs',{body:prefs})).status,200);
   await srv.stop();srv=null;
   const before=read();
@@ -18,7 +18,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
   before.tmdbKey='PRIVATE_TEST_KEY';
   fs.writeFileSync(file,JSON.stringify(before));
   srv=await startService(dir,{HOMEPLUS_PREVIEW_KEEP_CONFIG:'1'});
-  assert.equal((await srv.call('GET','/api/status')).json.version,'0.34.2');
+  assert.equal((await srv.call('GET','/api/status')).json.version,'0.34.3');
   assert.deepEqual((await srv.call('GET','/api/prefs')).json,before.prefs);
   await srv.call('POST','/api/prefs',{body:{wrapApps:false}});
   const after=read();
@@ -27,12 +27,13 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
   assert.equal((await srv.call('POST','/api/backup',{body:{operation:'export'}})).status,200);
   const bytes=fs.readFileSync(path.join(dir,'config/homeplus-backup.json'),'utf8');
   assert(!bytes.includes('PRIVATE_TEST'));
+  assert.equal(JSON.parse(bytes).prefs.hiddenInputMask,2);
   assert.deepEqual(JSON.parse(bytes).layout,before.layout);
   assert.deepEqual(JSON.parse(bytes).prefs.ytPriority,prefs.ytPriority);
-  await srv.call('POST','/api/prefs',{body:{hdmi2:'Changed',dateStyle:0,shelfSeconds:10,ytPriority:[]}});
+  await srv.call('POST','/api/prefs',{body:{hiddenInputMask:0,hdmi2:'Changed',dateStyle:0,shelfSeconds:10,ytPriority:[]}});
   assert.equal((await srv.call('POST','/api/backup',{body:{operation:'restore'}})).status,200);
   assert.deepEqual(read().prefs,after.prefs);
   for(const k of ['layout','youtubeAccess','youtubeRefresh','tmdbKey']) assert.deepEqual(read()[k],before[k]);
-  console.log('0.34.1 -> 0.34.2: prefs, layout, test secrets, safe export OK');
+  console.log('0.34.2 -> 0.34.3: prefs, layout, test secrets, safe export OK');
  } finally {if(srv)await srv.stop();fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(err=>{console.error(err);process.exitCode=1});

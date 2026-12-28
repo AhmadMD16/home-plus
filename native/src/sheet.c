@@ -169,7 +169,7 @@ static float sheet_body_h(void)
 
 float sheet_head(void)
 {
-    return (S.sheet.page==PAGE_FORECAST ? 300 : 0) + PAD + S.sheet.th + 24 + sheet_body_h() + (S.sheet_qr_s ? S.sheet_qr_s + 24 : 0) + (S.sheet_big ? S.sheet_big_h + 24 : 0) +
+    return PAD + S.sheet.th + 24 + sheet_body_h() + (S.sheet_qr_s ? S.sheet_qr_s + 24 : 0) + (S.sheet_big ? S.sheet_big_h + 24 : 0) +
            (S.sheet.code ? CODE_BOX_H + 24 : 0);
 }
 
@@ -412,6 +412,7 @@ static void draw_split(float px, float py, float pw, float ph, Uint8 ca)
 void draw_sheet(void)
 {
     if (!S.sheet.open || design_draw()) return;
+    if (S.sheet.page == PAGE_FORECAST) { forecast_draw(); return; }
     float t = S.sheet.t, tc = t < 0 ? 0 : t > 1 ? 1 : t;
     r_fill(0, 0, 0, (Uint8)(80 * tc));
     const float BH = SHEET_BH, BGAP = SHEET_GAP, rad = S.sheet.split ? 28 + PAD : BH / 2 + PAD; /* corners concentric with the buttons */
@@ -422,10 +423,6 @@ void draw_sheet(void)
     for (int i = 0; i < S.sheet.nbody; i++) if (S.sheet.bw[i] + 2 * PAD > pw) pw = S.sheet.bw[i] + 2 * PAD;
     if (S.sheet_big && S.sheet_big_w + 4 * PAD > pw) pw = S.sheet_big_w + 4 * PAD; /* a sign-in code, with room around it */
     float ph = sheet_head() + (rows + nfoot) * (BH + BGAP) - (S.sheet.n ? BGAP : 24) + PAD;
-    if (S.sheet.page == PAGE_FORECAST) {
-        forecast_draw(pw, ph);
-        return;
-    }
     if (S.sheet.split) pw = SPLIT_W, ph = SPLIT_H;
     float px = (W - pw) / 2, py = (H - ph) / 2;
     S.sheet.px = px; S.sheet.py = py; S.sheet.pw = pw; S.sheet.ph = ph; S.sheet.pr = rad;

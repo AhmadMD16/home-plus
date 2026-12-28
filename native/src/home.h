@@ -190,7 +190,7 @@ typedef struct {
 /* Settings pages (a sheet's page; 0 = not a Settings page) */
 enum { PAGE_MAIN = 1, PAGE_HOME, PAGE_DISPLAY, PAGE_CC, PAGE_ACCESS, PAGE_ACCOUNTS, PAGE_TV, PAGE_ABOUT, PAGE_CONFIRM, PAGE_SIGNIN, PAGE_ICONS,
        PAGE_WELCOME, PAGE_KEYS, PAGE_GENERAL, PAGE_SO_CODE /* Stremio Origin's code, typed (origin.c) */, PAGE_UPDATES, PAGE_LANGUAGE_OFFER, PAGE_LANGUAGES,
-       PAGE_WEATHER, PAGE_CITY, PAGE_MATCHES, PAGE_OFFER, PAGE_FORECAST, PAGE_PORTS, PAGE_BACKUP, PAGE_IMPORT, PAGE_CHANNELS, PAGE_GUIDE, PAGE_ADVANCED, PAGE_TRIAL, PAGE_PRESETS, PAGE_TEXT, PAGE_FOCUS, PAGE_MOTION, PAGE_MOTOR, PAGE_AUDIO,
+       PAGE_WEATHER, PAGE_CITY, PAGE_MATCHES, PAGE_OFFER, PAGE_FORECAST, PAGE_PORTS, PAGE_BACKUP, PAGE_IMPORT, PAGE_CHANNELS, PAGE_VISIBLE_INPUTS, PAGE_GUIDE, PAGE_ADVANCED, PAGE_TRIAL, PAGE_PRESETS, PAGE_TEXT, PAGE_FOCUS, PAGE_MOTION, PAGE_MOTOR, PAGE_AUDIO,
        PAGE_HOME_CHOICE };
 
 /* zones: what the remote is moving through */
@@ -497,6 +497,7 @@ typedef struct {
     int clock24, orbit_off, vivid_covers;    /* Settings: 24-hour clock, no pixel shift, brand-colour covers */
     int wrap_apps, date_style, stop_last, fast_shelf, saver, weather_width;
     char ports[4][97];
+    unsigned hidden_inputs; /* bit 0 Live TV, bits 1..4 physical HDMI ports */
     int shelf_still;                         /* Settings: the Top Shelf doesn't turn pages by itself */
     int shelf_details;                       /* Settings: original hint, metadata, or metadata and synopsis */
     int icon_look;                           /* Settings: how app tiles look (LOOK_*) */
@@ -916,10 +917,15 @@ void personal_idle(void);
 void personal_date(char *buf,size_t cap,int y,int m,int d,int dow,int style);
 void hdmi_edit(int port);
 void hdmi_save(int port,const char *name);
-#define FORECAST_BUTTON_AT .75f /* progress when Back first fits in the growing panel */
+#define WX_HEAD 140
+#define WX_GAP 11
+#define WX_ROW 68
+#define WX_STRIDE (WX_ROW + WX_GAP)
+void cc_transform(float progress, float *scale, float *x, float *y);
+float cc_fade(float in);
 void forecast_open(void);
 void forecast_step(float dt, int *anim);
-void forecast_draw(float width, float height);
+void forecast_draw(void);
 void forecast_clear(void);
 /* weather.c */
 void weather_offer(int first);

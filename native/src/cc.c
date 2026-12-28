@@ -180,9 +180,9 @@ float cc_grid_x(void) { return RIGHT - 4 * CC_U - 3 * CC_G; } /* its right edge:
 float cc_grid_y(void) { return TOP_Y + BAR + 26; }
 
 /* The controls expand around the header's right edge, dropping a little as they settle. */
-static void cc_transform(float *scale, float *x, float *y)
+void cc_transform(float progress, float *scale, float *x, float *y)
 {
-    float closed = S.reduce_motion ? 0 : 1 - fminf(fmaxf(S.cc.t, 0), 1);
+    float closed = S.reduce_motion ? 0 : 1 - fminf(fmaxf(progress, 0), 1);
     *scale = 1 - 0.24f * closed;
     *x = (1 - *scale) * RIGHT;
     *y = (1 - *scale) * (TOP_Y + BAR / 2.0f) - 18 * closed;
@@ -191,12 +191,12 @@ static void cc_transform(float *scale, float *x, float *y)
 void cc_pointer_coords(float *x, float *y)
 {
     float scale, dx, dy;
-    cc_transform(&scale, &dx, &dy);
+    cc_transform(S.cc.t, &scale, &dx, &dy);
     *x = (*x - dx) / scale;
     *y = (*y - dy) / scale;
 }
 
-static float cc_fade(float in) { return S.reduce_motion ? in : smooth01(0.04f, 0.92f, in); }
+float cc_fade(float in) { return S.reduce_motion ? in : smooth01(0.04f, 0.92f, in); }
 
 /* Places the controls in order on the four-unit grid, each in the first space it fits (reading
  * order), in the rows that fit under the clock; the + slot (while editing) takes the first free
@@ -641,7 +641,7 @@ void draw_control_center(void)
     float dim = cc_dim(); /* (also behind the gallery: still editing) */
     if (dim > 0.002f) r_fill(0, 0, 0, (Uint8)(255 * dim)); /* editing, or a row over the dock: the home screen steps back */
     float scale, dx, dy;
-    cc_transform(&scale, &dx, &dy);
+    cc_transform(S.cc.t, &scale, &dx, &dy);
     r_transform(scale, dx, dy);
     float ti = cc_fade(open) * (1 - lt); /* a list takes the controls' place */
     for (int i = 0; i < S.cc.n; i++) {
