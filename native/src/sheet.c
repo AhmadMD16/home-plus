@@ -6,6 +6,7 @@
 
 void sheet_close(void)
 {
+    if (S.sheet.page == PAGE_SMART) smart_clear();
     if (S.sheet.page == PAGE_FORECAST) forecast_clear();
     if (S.sheet.page == PAGE_CITY) weather_clear_keys();
     design_clear();
@@ -39,6 +40,10 @@ void sheet_close(void)
 /* Closes the sheet the way it opened: its glass shrinks back into the button. */
 void sheet_dismiss(void)
 {
+    if (S.sheet.page == PAGE_SMART || S.sheet.page == PAGE_PRAYER) {
+        if (!S.reduce_motion && S.sheet.t>.004f) S.sheet.folding=1; else sheet_close();
+        return;
+    }
     if (S.sheet.page == PAGE_FORECAST) {
         if (!S.reduce_motion && S.weather_width && S.sheet.t > 0) S.sheet.folding = 1;
         else sheet_close();
@@ -409,9 +414,24 @@ static void draw_split(float px, float py, float pw, float ph, Uint8 ca)
         draw_text(hint, hw, hh, x, py + ph - PAD - hh, (Uint8)(TEXT_TERTIARY * ca / 255));
 }
 
+/* Shared with the screen pass so even a spring overshoot uses the exact lens. */
+Glass sheet_lens(float px, float py, float pw, float ph, float rad)
+{
+    float t = S.sheet.t, tc = t < 0 ? 0 : t > 1 ? 1 : t;
+    /* grows out of the button it came from on a spring, and its lensing
+     * materialises as it does (Apple: glass appears by bending light) */
+    float gx = S.sheet.fx + (px - S.sheet.fx) * t, gy = S.sheet.fy + (py - S.sheet.fy) * t;
+    float gw = S.sheet.fw + (pw - S.sheet.fw) * t, gh = S.sheet.fh + (ph - S.sheet.fh) * t;
+    float r0 = fminf(S.sheet.fw, S.sheet.fh) / 2, gr = r0 + (rad - r0) * t;
+    /* tinted dark like tvOS menus: bright tiles behind it stay quiet under the text */
+    return (Glass){ gx, gy, gw, gh, gr, 1, tc, -0.6f, -0.8f, 0, 1, SHEET_TINT };
+}
+
 void draw_sheet(void)
 {
     if (!S.sheet.open || design_draw()) return;
+    if (S.sheet.page == PAGE_PRAYER) { prayer_draw(); return; }
+    if (S.sheet.page == PAGE_SMART) { smart_draw(); return; }
     if (S.sheet.page == PAGE_FORECAST) { forecast_draw(); return; }
     float t = S.sheet.t, tc = t < 0 ? 0 : t > 1 ? 1 : t;
     r_fill(0, 0, 0, (Uint8)(80 * tc));
@@ -426,15 +446,10 @@ void draw_sheet(void)
     if (S.sheet.split) pw = SPLIT_W, ph = SPLIT_H;
     float px = (W - pw) / 2, py = (H - ph) / 2;
     S.sheet.px = px; S.sheet.py = py; S.sheet.pw = pw; S.sheet.ph = ph; S.sheet.pr = rad;
-    /* grows out of the button it came from on a spring, and its lensing
-     * materialises as it does (Apple: glass appears by bending light) */
-    float gx = S.sheet.fx + (px - S.sheet.fx) * t, gy = S.sheet.fy + (py - S.sheet.fy) * t;
-    float gw = S.sheet.fw + (pw - S.sheet.fw) * t, gh = S.sheet.fh + (ph - S.sheet.fh) * t;
-    float r0 = fminf(S.sheet.fw, S.sheet.fh) / 2, gr = r0 + (rad - r0) * t;
+    Glass g = sheet_lens(px, py, pw, ph, rad);
+    float gx = g.x, gy = g.y, gw = g.w, gh = g.h, gr = g.radius;
     if (gw < 1 || gh < 1) return;
     glass_shadow(gx, gy, gw, gh, gr, 60, 24, 0.45f * tc);
-    /* tinted dark like tvOS menus: bright tiles behind it stay quiet under the text */
-    Glass g = { gx, gy, gw, gh, gr, 1, tc, -0.6f, -0.8f, 0, 1, SHEET_TINT };
     if (S.high_contrast) {
         r_shape(gx, gy, gw, gh, gr, 8, 11, 16, 255, 0, 1, 1);
         r_shape(gx, gy, gw, gh, gr, 255, 255, 255, 255, 3, 1, 1);

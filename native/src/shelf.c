@@ -925,10 +925,12 @@ static void draw_rail_content(App *a, RailItem *cur, Uint8 alpha, float title, f
     skel *= HINT_OPACITY;
     if (heading_size != S.large_text && S.rail_says[0]) render_heading();
     float x = S.large_text ? LEFT : DOCK_X, pad = S.large_text ? 28 : 24, width = S.hw + 2 * pad;
+    if (x + width + 18 < prayer_x()) {
     panel(backdrop, x, TOP_Y, width, BAR, BAR / 2, 1, 0, alpha / 255.0f);
     if (S.strong_focus && S.zone == ZONE_RAIL && !backdrop)
         r_shape(x - 9, TOP_Y - 9, width + 18, BAR + 18, BAR / 2 + 9, 255, 255, 255, alpha, 5, 1, 1);
     draw_text(S.heading_tex, S.hw, S.hh, x + pad, TOP_Y + (BAR - S.hh) / 2.0f, alpha);
+    }
     if (S.large_text) {
         draw_large_rail(a, cur, alpha, (Uint8)(alpha * title), skel);
         if (S.zone == ZONE_RAIL) draw_dots(608, alpha);

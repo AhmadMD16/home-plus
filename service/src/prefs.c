@@ -30,6 +30,7 @@ LangProblem *prefs_set(const cJSON *b)
     js_set(cfg, "prefs", prefs);
     LangProblem *err = config_save(cfg);
     if (!err) {
+        if (js_get(b,"prayer")) prayer_reload();
         if (row) emit("apps"); /* the inputs' row on or off: they're listed before the apps, or not */
         if (artless) emit("featured"); /* those apps' Top Shelf: the wallpaper, or what's trending */
         const cJSON *blur = js_get(b, "ccBlurVideo");

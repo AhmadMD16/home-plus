@@ -68,6 +68,8 @@ void grid_scroll_tick(float dt, int *anim)
 void focus_rect(float *x, float *y, float *w, float *h)
 {
     if (S.zone == ZONE_TOP) {
+        if (S.top_index==TOP_PRAYER) { *x=prayer_x(); *y=TOP_Y; *w=prayer_w(); *h=BAR; return; }
+        if (S.top_index==TOP_SMART) { *x=smart_x(); *y=TOP_Y; *w=SMART_W; *h=BAR; return; }
         int weather = S.top_index == TOP_WEATHER && S.weather_width > 0;
         *x = weather ? weather_right() - S.weather_width : top_x();
         *y = TOP_Y;
@@ -112,6 +114,8 @@ static void activate(void)
 {
     if (S.zone == ZONE_TOP) {
         if (S.top_index == TOP_WEATHER && S.weather_width) forecast_open();
+        else if (S.top_index==TOP_SMART) smart_open();
+        else if (S.top_index==TOP_PRAYER) { sheet_open(T("Bönetider")); S.sheet.page=PAGE_PRAYER; }
         else cc_open();
         return;
     }
@@ -175,7 +179,8 @@ static void activate(void)
 void move_focus(int dx, int dy)
 {
     if (S.zone == ZONE_TOP) {
-        if (dx) S.top_index = dx < 0 && S.weather_width ? TOP_WEATHER : TOP_SETTINGS;
+        if (dx<0) S.top_index=S.top_index==TOP_SETTINGS ? TOP_SMART : S.top_index==TOP_SMART && S.weather_width ? TOP_WEATHER : prayer_visible()?TOP_PRAYER:S.top_index;
+        if (dx>0) S.top_index=S.top_index==TOP_PRAYER ? (S.weather_width?TOP_WEATHER:TOP_SMART) : S.top_index==TOP_WEATHER ? TOP_SMART : TOP_SETTINGS;
         if (dy > 0) { /* down: back to the app it came from */
             S.zone = ZONE_GRID;
             S.focus = top_down_tile();
@@ -430,6 +435,8 @@ void on_key_down(SDL_KeyboardEvent *e)
     if (S.sheet.folding && (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT))
         sheet_close();
     if (S.sheet.open) {
+        if (S.sheet.page==PAGE_PRAYER) { if(is_back(k)||k==SDLK_DOWN) sheet_dismiss(); return; }
+        if (S.sheet.page==PAGE_SMART && smart_key(k)) return;
         if (weather_key(k)) return;
         if (design_key(k)) return;
         if (origin_key(k, digit_key(&e->keysym))) return; /* Stremio Origin's code being typed */
@@ -503,6 +510,8 @@ void ok_release(void)
         sw_ok();
     } else if (S.sheet.open) {
         if (S.sheet.folding) { S.sheet.folding = 0; return; }
+        if (S.sheet.page==PAGE_PRAYER) { sheet_dismiss(); return; }
+        if (S.sheet.page==PAGE_SMART) { smart_ok(); return; }
         if (S.sheet.split && S.sheet.side) { /* Settings' list of pages: into the one on show */
             settings_enter();
             return;
@@ -550,7 +559,7 @@ int sheet_button_at(int mx, int my, int *outside)
     if (*outside || !S.sheet.n || S.sheet.split) return -1;
     if (S.sheet.page == PAGE_FORECAST) {
         if (S.sheet.folding || S.sheet.t < .12f || S.sheet.pw <= 0) return -1;
-        float y = (my - S.sheet.py) * (4*CC_U+3*CC_G) / S.sheet.pw - WX_HEAD - WX_GAP;
+        float y = (my - S.sheet.py-S.sheet.ph) * (4*CC_U+3*CC_G) / S.sheet.pw + S.sheet.n*WX_STRIDE - WX_GAP;
         if (y < 0) return -1;
         int i = (int)(y / WX_STRIDE);
         return i < S.sheet.n && y - i*WX_STRIDE < WX_ROW ? i : -1;
@@ -592,6 +601,7 @@ int pointer_at(int mx, int my, int apply)
         return 0;
     }
     if (S.sheet.open) {
+        if (S.sheet.page==PAGE_SMART) return smart_hit(mx,my,apply);
         int hit = design_hit(mx, my, apply);
         if (hit >= 0) return hit;
         if (S.sheet.split) return settings_pointer(mx, my, apply);
@@ -623,6 +633,14 @@ int pointer_at(int mx, int my, int apply)
     }
     if (S.moving) return 1; /* OK anywhere puts the moved app down */
     if (S.scrolled < 0.5f) { /* the top bar and Continue Watching are only there at the top */
+        if(prayer_visible() && mx>=prayer_x() && mx<prayer_x()+prayer_w() && my>=TOP_Y && my<TOP_Y+BAR) {
+            if(apply) { enter_top(S.focus % COLS); S.top_index=TOP_PRAYER; }
+            return 1;
+        }
+        if (mx>=smart_x() && mx<smart_x()+SMART_W && my>=TOP_Y && my<TOP_Y+BAR) {
+            if (apply) { enter_top(S.focus % COLS); S.top_index=TOP_SMART; }
+            return 1;
+        }
         if (S.weather_width && mx>=weather_right()-S.weather_width && mx<weather_right() && my>=TOP_Y && my<TOP_Y+BAR) {
             if (apply) { enter_top(S.focus % COLS); S.top_index=TOP_WEATHER; }
             return 1;

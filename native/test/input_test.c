@@ -478,11 +478,15 @@ int main(void)
     move_focus(-1,0); check(S.focus==7,"wrap bypasses hidden shortcut");
     move_focus(1,0); check(S.focus==0,"return from last app");
     S.zone=ZONE_TOP; S.weather_width=200;
+    move_focus(-1,0); check(S.top_index==TOP_SMART,"left picks smart home");
     move_focus(-1,0); check(S.top_index==TOP_WEATHER,"left picks forecast");
     float wx, wy, ww, wh;
     focus_rect(&wx,&wy,&ww,&wh);
     check(wx+ww==weather_right() && ww==200 && wy==TOP_Y && wh==BAR,"weather focus follows the visible pill");
     check(pointer_at((int)(wx+ww/2), TOP_Y+BAR/2, 1) && S.top_index==TOP_WEATHER,"pointer targets the weather pill");
+    move_focus(-1,0); check(S.top_index==TOP_PRAYER,"left of weather picks prayer");
+    move_focus(1,0); check(S.top_index==TOP_WEATHER,"right of prayer picks weather");
+    move_focus(1,0); check(S.top_index==TOP_SMART,"right of weather picks smart home");
     move_focus(1,0); check(S.top_index==TOP_SETTINGS,"right picks clock");
     focus_rect(&wx,&wy,&ww,&wh);
     check(wx==top_x() && ww==top_w(),"clock keeps a separate focus rectangle");
@@ -493,3 +497,11 @@ int main(void)
 int weather_key(SDL_Keycode k) { return 0; }
 int weather_pointer(int row, int x, int apply) { return 0; }
 void forecast_open(void) {}
+
+/* Widget boundaries for the input-only fixture. The full launcher tests use the real widgets. */
+int prayer_visible(void) { return 1; }
+float prayer_w(void) { return 190; }
+float prayer_x(void) { return weather_right() - (S.weather_width ? S.weather_width + 24 : 0) - prayer_w(); }
+Uint32 prayer_due(void) { return 0; }
+int smart_key(SDL_Keycode k) { return 0; }
+int smart_hit(int x, int y, int apply) { return 0; }

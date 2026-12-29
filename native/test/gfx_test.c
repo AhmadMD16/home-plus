@@ -68,11 +68,16 @@ static void whole_glyph(int kind, int size, unsigned char *out)
 static void glyphs(void)
 {
     static unsigned char want[128 * 128];
-    for (int size = 64; size <= 128; size += 64) /* (the two the launcher asks for, and the overlay's PNGs) */
+    for (int size = 64; size <= 128; size = size == 64 ? 72 : size + 56)
         for (int kind = 0; kind < ICON_COUNT; kind++) {
             char what[128];
             int off = 0, most = 0, drawn = 0;
             Tex *t = gfx_icon(kind, size);
+            memcpy(want, last, (size_t)size * size);
+            Tex *sampled = sample_icon(kind, size);
+            expect(!memcmp(want, last, (size_t)size * size), "packed and sampled glyphs match pixel for pixel");
+            r_tex_free(&sampled);
+            if (size == 72) { r_tex_free(&t); continue; }
             whole_glyph(kind, size, want);
             for (int i = 0; i < size * size; i++) {
                 int d = abs(last[i] - want[i]);

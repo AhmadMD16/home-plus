@@ -575,4 +575,5 @@ void parts_start(void)
     overlay_start_preload(S.overlay);
     updates_start(S.updates);
     immich_start(S.immich);
+    prayer_reload();
 }

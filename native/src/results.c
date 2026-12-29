@@ -37,6 +37,9 @@ int handle_result(Result *r)
     case TAG_MORE: case TAG_BACKUP: case TAG_CHANNELS: case TAG_HDMI:
         personal_result(r);
         return 1;
+    case TAG_PRAYER_SAVE: prayer_saved(r);return 1;
+    case TAG_PRAYER: prayer_result(r); return 1;
+    case TAG_SMART: smart_result(r); return 1;
     case TAG_WEATHER_NOW: case TAG_WEATHER_SAVE: case TAG_WEATHER_SEARCH:
         weather_result(r);
         return 1;
@@ -260,7 +263,7 @@ int handle_result(Result *r)
         if (r->tag == TAG_ACCESS) S.access_pending = 0;
         if (r->status == 200) {
             cJSON *o = cJSON_Parse(r->body);
-            if (o && r->kind != JOB_POST) weather_preferences(o);
+            if (o && r->kind != JOB_POST) { weather_preferences(o); prayer_preferences(o); }
             S.sounds_off = o && cJSON_IsFalse(cJSON_GetObjectItem(o, "sounds"));
             snd_enable(!S.sounds_off);
             S.reduce_motion = o && cJSON_IsTrue(cJSON_GetObjectItem(o, "reduceMotion"));

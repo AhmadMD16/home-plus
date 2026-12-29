@@ -141,7 +141,7 @@ enum { TAG_APPS = 1, TAG_LAYOUT, TAG_STREMIO, TAG_MEDIA_LINK, TAG_MEDIA_STATUS, 
        TAG_STATUS, TAG_ELEVATE, TAG_RESTART, TAG_UNINSTALL,
        TAG_PREFS, TAG_ACCESS, TAG_EVENTS, TAG_DELETED, TAG_KEYS, TAG_KEYS_STATUS, TAG_RECS, TAG_YOUTUBE_LINK, TAG_YOUTUBE_STATUS,
        TAG_SO_PAIR, TAG_SO_STATUS, TAG_SO_CODE, TAG_UPDATES, TAG_UPDATE_ACTION, TAG_LANGUAGE,
-       TAG_CHANNELS, TAG_BACKUP, TAG_MORE, TAG_HDMI, TAG_WEATHER_SEARCH, TAG_WEATHER_NOW, TAG_WEATHER_SAVE,
+       TAG_CHANNELS, TAG_BACKUP, TAG_MORE, TAG_HDMI, TAG_WEATHER_SEARCH, TAG_WEATHER_NOW, TAG_WEATHER_SAVE, TAG_SMART, TAG_PRAYER, TAG_PRAYER_SAVE,
        TAG_WALLPAPER /* what the service says about the wallpaper */, TAG_WALL /* its picture */, TAG_WALL_NEXT /* Next Picture */ };
 
 /* Media sources: each one's Continue Watching is the Top Shelf of its own app */
@@ -190,8 +190,8 @@ typedef struct {
 /* Settings pages (a sheet's page; 0 = not a Settings page) */
 enum { PAGE_MAIN = 1, PAGE_HOME, PAGE_DISPLAY, PAGE_CC, PAGE_ACCESS, PAGE_ACCOUNTS, PAGE_TV, PAGE_ABOUT, PAGE_CONFIRM, PAGE_SIGNIN, PAGE_ICONS,
        PAGE_WELCOME, PAGE_KEYS, PAGE_GENERAL, PAGE_SO_CODE /* Stremio Origin's code, typed (origin.c) */, PAGE_UPDATES, PAGE_LANGUAGE_OFFER, PAGE_LANGUAGES,
-       PAGE_WEATHER, PAGE_CITY, PAGE_MATCHES, PAGE_OFFER, PAGE_FORECAST, PAGE_PORTS, PAGE_BACKUP, PAGE_IMPORT, PAGE_CHANNELS, PAGE_VISIBLE_INPUTS, PAGE_GUIDE, PAGE_ADVANCED, PAGE_TRIAL, PAGE_PRESETS, PAGE_TEXT, PAGE_FOCUS, PAGE_MOTION, PAGE_MOTOR, PAGE_AUDIO,
-       PAGE_HOME_CHOICE };
+       PAGE_WEATHER, PAGE_CITY, PAGE_MATCHES, PAGE_OFFER, PAGE_FORECAST, PAGE_SMART, PAGE_PORTS, PAGE_BACKUP, PAGE_IMPORT, PAGE_CHANNELS, PAGE_VISIBLE_INPUTS, PAGE_GUIDE, PAGE_ADVANCED, PAGE_TRIAL, PAGE_PRESETS, PAGE_TEXT, PAGE_FOCUS, PAGE_MOTION, PAGE_MOTOR, PAGE_AUDIO,
+       PAGE_HOME_CHOICE, PAGE_PRAYER, PAGE_PRAYER_PREF, PAGE_REMIND };
 
 /* zones: what the remote is moving through */
 enum { ZONE_GRID, ZONE_RAIL, ZONE_TOP, ZONE_INPUTS };
@@ -212,7 +212,7 @@ static const char *const LOOK_NAME[] = { TN("Default"), TN("Dark"), TN("Clear"),
 #define TINT_INDIGO 6
 /* the top bar: the clock capsule, with Settings in the circle at its end (Recents is
  * Back on the first app, or Red; Inputs are the remote's Input key) */
-enum { TOP_SETTINGS, TOP_WEATHER, TOP_COUNT };
+enum { TOP_SETTINGS, TOP_WEATHER, TOP_SMART, TOP_PRAYER, TOP_COUNT };
 #define MAX_RUNNING 32
 #define MAX_SYS 16
 
@@ -273,7 +273,7 @@ typedef enum { ACT_NONE, ACT_MOVE, ACT_FRONT, ACT_HIDE, ACT_DELETE_ASK, ACT_DELE
                ACT_CC_EDIT, ACT_CC_ADD, ACT_CC_SIZE, ACT_CC_REMOVE, ACT_CC_RESET, ACT_HOME_CHOOSER, ACT_RECS,
                ACT_YOUTUBE_LINK, ACT_YOUTUBE_UNLINK, ACT_SO_PAIR, ACT_SO_DIGIT, ACT_SO_CANCEL, ACT_SO_FORGET,
                ACT_ABOUT_CODE, ACT_ABOUT_NOTICES, ACT_LANGUAGES, ACT_LANGUAGE, ACT_LANGUAGE_OFFER, ACT_LANGUAGE_REPORT, ACT_DESIGN, ACT_ACCESS_STEP, ACT_PRESET,
-               ACT_TRIAL, ACT_GUIDE, ACT_FINISH_LOOK, ACT_REMOTE_RESET, ACT_WRAP, ACT_DATE, ACT_LOOP, ACT_SAVER, ACT_MORE, ACT_WEATHER, ACT_WEATHER_KEY, ACT_CITY, ACT_WALLPAPER, ACT_WALL_EVERY, ACT_ARTLESS } Action;
+               ACT_TRIAL, ACT_GUIDE, ACT_FINISH_LOOK, ACT_REMOTE_RESET, ACT_WRAP, ACT_DATE, ACT_LOOP, ACT_SAVER, ACT_MORE, ACT_WEATHER, ACT_WEATHER_KEY, ACT_CITY, ACT_WALLPAPER, ACT_WALL_EVERY, ACT_ARTLESS, ACT_PRAYER } Action;
 
 /* First run: the service has to be running and elevated (root, via Homebrew
  * Channel) before Home+ can list apps. Each step that can fail has a screen. */
@@ -780,6 +780,7 @@ int split_rows(void);
 float split_row_y(int i);
 float split_height(int i);
 void draw_sheet_button(const SheetItem *it, int focused, float bx, float y, float bw, float k, Uint8 ca);
+Glass sheet_lens(float px, float py, float pw, float ph, float rad);
 void draw_sheet(void);
 void draw_ghost(void);
 
@@ -1029,7 +1030,36 @@ void wall_action(int arg);
 /* input.c */
 float top_w(void);
 float top_x(void);
-static inline float weather_right(void) { return top_x() - 28; }
+#define SMART_W 218
+static inline float smart_x(void) { return top_x()-28-SMART_W; }
+static inline float weather_right(void) { return smart_x()-24; }
+int prayer_visible(void);
+const char *prayer_value(void);
+void prayer_preferences(cJSON *prefs);
+void prayer_saved(Result *r);
+void prayer_city(const char *city,double lat,double lon);
+void prayer_settings(int page,int index);
+void prayer_action(int code);
+int prayer_notifying(void);
+void prayer_notice(void);
+void prayer_step(float dt,int *anim);
+void prayer_result(Result *r);
+void prayer_bar(Uint8 alpha,int backdrop);
+void prayer_draw(void);
+float prayer_x(void);
+float prayer_w(void);
+Uint32 prayer_due(void);
+void smart_open(void);
+void smart_draw(void);
+void smart_ok(void);
+enum { SMART_PRESS=2 };
+int smart_dragging(void);
+void smart_drag(int x);
+int smart_key(SDL_Keycode k);
+int smart_hit(int x,int y,int apply);
+void smart_result(Result *r);
+void smart_bar(Uint8 alpha,int backdrop);
+void smart_clear(void);
 void enter_top(int col);
 int top_down_tile(void);
 float grid_y(int i);

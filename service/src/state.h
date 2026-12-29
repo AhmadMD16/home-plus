@@ -127,6 +127,7 @@ LangProblem *language_set(const cJSON *body); /* NULL, or why not (the caller fr
 /* prefs.c */
 typedef void (*PrefsCb)(cJSON *prefs, const LangProblem *err, void *ctx); /* prefs is the callback's to free; NULL with err */
 cJSON *prefs_now(void);                                       /* as they stand, spoken guidance as the TV has it */
+void prayer_reload(void);
 LangProblem *prefs_set(const cJSON *changes);                 /* NULL, or why not (the caller frees it) */
 void prefs_save(const cJSON *changes, PrefsCb cb, void *ctx); /* spoken guidance is tried first */
 cJSON *prefs_for_overlay(const cJSON *prefs, void *ctx);      /* those the Control Center over other apps goes by */

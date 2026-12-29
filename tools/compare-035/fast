@@ -1,0 +1,6 @@
+set -eu
+export X="$PWD/versus" TZ=Europe/Stockholm
+for d; do
+  opts=''; test ! -f "$d/native/src/prayer.c" || opts=-DWIDGETS
+  make -C "$d/native" -f Makefile -f "$X/fast.mk" -j5 fast WORK="$X" BAKED="$opts" >"logs/$d-bench" 2>&1 || { tail -n 16 logs/$d-bench; exit 1; }
+done

@@ -48,7 +48,7 @@ void home_texts(void)
         tex_free(&S.rail_hint);
         S.rail_hint = text_render(S.f_medium, HINT_PX, words, RAIL_TEXT_MAX_W, &S.rail_hint_w, &S.rail_hint_h);
     }
-    static const char *const top_hints[TOP_COUNT] = { TN("OK opens Control Center  \xC2\xB7  Down returns to your apps"), TN("OK opens the forecast") };
+    static const char *const top_hints[TOP_COUNT] = { TN("OK opens Control Center  \xC2\xB7  Down returns to your apps"), TN("OK opens the forecast"), TN("Smarta hem"), TN("OK visar dagens bönetider") };
     for (int i = 0; i < TOP_COUNT; i++) {
         tex_free(&S.top_hint[i]);
         S.top_hint[i] = text_render(S.f_medium, HINT_PX, T(top_hints[i]), RAIL_TEXT_MAX_W, &S.top_hw[i], &S.top_hh[i]);
@@ -260,7 +260,9 @@ static void draw_clock(Uint8 alpha, int backdrop)
     /* Forecast glass only covers the area below the clock. Leaving the moving
      * header out of its backdrop lets the same blurred scene serve every frame. */
     if (backdrop && S.sheet.page==PAGE_FORECAST) return;
+    smart_bar(alpha,backdrop);
     weather_draw(alpha, backdrop);
+    prayer_bar(alpha,backdrop);
     float k = S.top_s[TOP_SETTINGS], g = fminf(fmaxf(k, 0), 1), sc = 1 + 0.08f * k;
     float w0 = top_w(), pw = w0 * sc, ph = BAR * sc, cx = top_x() + w0 / 2, cy = TOP_Y + BAR / 2.0f;
     if (k > 0.01f) {
@@ -410,6 +412,14 @@ static void draw_scene(int backdrop)
     /* The backdrop (what glass refracts, and what's blurred below the dock) keeps the
      * picture at full strength and never holds its own blur: blurring last frame's blur
      * smeared it wider every frame. */
+    int pane = !backdrop && S.sheet.open && S.sheet.split;
+    if (!backdrop && !S.high_contrast && !S.reduce_transparency) {
+        if (pane) {
+            Glass g = sheet_lens((W - SPLIT_W) / 2, (H - SPLIT_H) / 2, SPLIT_W, SPLIT_H, 28 + PAD);
+            r_under_glass(g.x, g.y, g.w, g.h, g.radius);
+        } else if (DOCK_Y + S.scroll + DOCK_H > -60)
+            r_under_glass(DOCK_X, DOCK_Y + S.scroll, DOCK_W, DOCK_H, TILE_R + PAD);
+    }
     draw_shelf_art(backdrop ? 255 : shelf_a, backdrop);
     /* below the dock the picture stays, blurred and dimmed, so the apps stand out (not drawn once the wallpaper
      * covers it) */
@@ -422,6 +432,7 @@ static void draw_scene(int backdrop)
     r_translate(0, S.scroll);
     draw_shelf_content((Uint8)(255 * fmaxf(0, 1 - 2.5f * S.scrolled)), backdrop);
     r_translate(0, 0);
+    if (!backdrop && !pane) r_under_end();
     /* The dock keeps its shape and follows its tiles up the screen. */
     float dock_y = DOCK_Y + S.scroll, dock_a = 1 - S.scrolled, t = smooth01(0, 1, S.scrolled);
     if (dock_y + DOCK_H > -60 && !S.high_contrast) {
@@ -567,7 +578,7 @@ int render(float dt, const char *shot)
         perf_probe(PROBE_ART);
     }
     if (S.recents.t > 0.004f || in < 1 ||
-        (!S.reduce_transparency && (S.sheet.open || S.ghost.on || S.toast_t > 0.01f || S.cc.t > 0.004f))) {
+        (!S.reduce_transparency && (S.sheet.open || S.ghost.on || prayer_notifying() || S.toast_t > 0.01f || S.cc.t > 0.004f))) {
         /* overlays refract the whole scene (and it's what comes into focus) */
         draw_backdrop(1);
         perf_probe(PROBE_BACKDROP);
@@ -580,6 +591,7 @@ int render(float dt, const char *shot)
     perf_probe(PROBE_SCREEN);
     r_use_backdrop(0);
     if (S.recents.t < 1) draw_scene(0); /* (open, Recents covers it) */
+    r_under_end();
     perf_probe(PROBE_SCENE);
     r_use_backdrop(1);
     draw_switcher();
@@ -587,6 +599,7 @@ int render(float dt, const char *shot)
     draw_ghost();
     draw_sheet();
     draw_toast();
+    prayer_notice();
     if (in < 1) r_backdrop_image(1, (Uint8)(255 * (1 - in)), (Uint8)(BLUR_DIM * (1 - in)));
     if (S.black > 0.004f) r_fill(0, 0, 0, (Uint8)(S.black * 255)); /* OLED: idle fades to black */
     perf_probe(PROBE_OVERLAYS);

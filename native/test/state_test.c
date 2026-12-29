@@ -2324,10 +2324,10 @@ static void test_forecast_expand(int gen)
         weather_draw(255,1);
         draw_sheet();
         check(S.sheet.t==tcc && S.sheet.pw>=w && S.sheet.ph>=h &&
-              fabsf(S.sheet.px+S.sheet.pw*.5f-(weather_right()-S.weather_width*.5f))<.01f,"control spring centred under weather");
+              fabsf(S.sheet.px+S.sheet.pw-weather_right())<.01f,"weather stays anchored beside clock");
         w=S.sheet.pw;h=S.sheet.ph;
     }
-    check(!anim && S.sheet.t==1 && w==RIGHT-cc_grid_x() && h==5*CC_U+4*CC_G && S.sheet.py==cc_grid_y(),"same footprint as five rows of controls");
+    check(!anim && S.sheet.t==1 && w==RIGHT-cc_grid_x() && h==5*CC_U+4*CC_G && S.sheet.py==TOP_Y,"same footprint as five rows of controls");
     sheet_dismiss();
     for (int i=0;i<45 && S.sheet.open;i++) {
         forecast_step(1.f/60,&anim);draw_sheet();

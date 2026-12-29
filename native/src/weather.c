@@ -297,6 +297,7 @@ void weather_action(Action a, int arg)
 {
     if (WX.saving) return;
     if (a == ACT_WEATHER_KEY) type_key(arg);
+    else if(a==ACT_CITY && WX.parent==PAGE_PRAYER_PREF) prayer_city(WX.matches[arg].name,WX.matches[arg].lat,WX.matches[arg].lon);
     else if (a == ACT_CITY) save(&WX.matches[arg],1);
     else if (!arg) { WX.general = S.sheet.index; details(0); }
     else if (arg == 1) { WX.port=0; WX.parent = S.sheet.page; WX.query[0] = 0; keyboard(); }
@@ -319,7 +320,7 @@ static void results(cJSON *o)
     sheet_open(T("Choose a city"));
     S.sheet.page = PAGE_MATCHES;
     S.sheet.wide = 1;
-    sheet_body(T("Select a city to turn on weather."));
+    sheet_body(WX.parent==PAGE_PRAYER_PREF?"Välj stad för bönetider · AlAdhan":T("Select a city to turn on weather."));
     for (int i=0;i<n;i++) {
         City *c = &WX.matches[i];
         char name[360];
@@ -436,11 +437,7 @@ void weather_draw(Uint8 alpha, int backdrop)
     float w = l->w+BAR+26, x = weather_right()-w, y = TOP_Y;
     Uint8 a = alpha * (1-fmaxf(0,S.cc.t));
     S.weather_width=(int)w;
-    /* The expanded pill is the only copy, including in the blur pass. */
-    if (S.sheet.page == PAGE_FORECAST) {
-        a = (Uint8)(a * (1 - smooth01(0,.42f,S.sheet.t)));
-        if (!a) return;
-    }
+    if (S.sheet.page == PAGE_FORECAST) return;
     int selected=S.zone==ZONE_TOP && S.top_index==TOP_WEATHER && !S.cc.open;
     panel(backdrop,x,y,w,BAR,BAR/2,1,S.top_s[TOP_WEATHER],a/255.f);
     if (selected) r_shape(x-5,y-5,w+10,BAR+10,BAR/2+5,255,255,255,a,S.strong_focus ? 6 : 3,1,1);
@@ -521,23 +518,36 @@ static void ink(Label *l,float x,float cy,Uint8 r,Uint8 g,Uint8 b,Uint8 a)
 
 void forecast_draw(void)
 {
-    float t=fminf(1,fmaxf(0,S.sheet.t)), scale,dx,dy;
-    cc_transform(t,&scale,&dx,&dy);
-    /* Keep the weather button's centre fixed during both transitions. */
-    float anchor=weather_right()-S.weather_width*.5f;
-    float w=RIGHT-cc_grid_x(), x=anchor-w*.5f, y=cc_grid_y();
-    dx=(1-scale)*anchor;
-    S.sheet.px=x*scale+dx; S.sheet.py=y*scale+dy;
-    S.sheet.pw=w*scale; S.sheet.ph=(WX_HEAD+WX_STRIDE*S.sheet.n)*scale;
+    float t=fminf(1,fmaxf(0,S.sheet.t)), right=weather_right();
+    float w=RIGHT-cc_grid_x(), x=right-w, y=TOP_Y;
+    float start=WX.ready && S.weather_width ? S.weather_width : w;
+    float width=start+(w-start)*t, height=BAR+(WX_HEAD-BAR)*t;
+    float left=right-width, radius=BAR*.5f+(44-BAR*.5f)*t;
+    float cy=y+height*.5f;
+    float fade=smooth01(0,.28f,t);
+    Uint8 old=(Uint8)(255*(1-fade)), detail=(Uint8)(255*smooth01(.28f,.83f,t));
+    panel(0,left,y,width,height,radius,1,S.top_s[TOP_WEATHER]*(1-fade),1);
+    if (old && WX.ready) {
+        if (S.zone==ZONE_TOP && S.top_index==TOP_WEATHER)
+            r_shape(left-5,y-5,width+10,height+10,radius+5,255,255,255,old,S.strong_focus ? 6 : 3,1,1);
+        Label *l=&WX.info;
+        if (l->tex) draw_text(l->tex,l->w,l->h,left+BAR+4+70*t,cy-l->h*.5f,old);
+    }
+    if (WX.ready) weather_icon(left+BAR*.55f+(76-BAR*.55f)*t,cy,
+                               BAR*.72f+(104-BAR*.72f)*t,255,WX.code,WX.day);
+    if (detail) {
+        float tx=left+149, k=height/WX_HEAD;
+        ink(summary,tx,cy-38*k,255,255,255,detail);
+        ink(summary+1,tx,cy+10*k,255,255,255,detail);
+        ink(summary+2,tx,cy+43*k,210,220,232,detail);
+    }
+    float scale=.76f+.24f*t;
+    S.sheet.pw=w*scale; S.sheet.px=right-S.sheet.pw; S.sheet.py=y;
+    S.sheet.ph=height+WX_STRIDE*S.sheet.n*scale;
     Uint8 a=(Uint8)(255*cc_fade(t));
     if (!a) return;
-    r_transform(scale,dx,dy);
-    panel(0,x,y,w,WX_HEAD,44,1,0,a/255.f);
-    if (WX.ready) weather_icon(x+76,y+70,104,a,WX.code,WX.day);
-    ink(summary,x+149,y+32,255,255,255,a);
-    ink(summary+1,x+149,y+80,255,255,255,a);
-    ink(summary+2,x+149,y+113,210,220,232,a);
-    y+=WX_HEAD+WX_GAP;
+    r_transform(scale,(1-scale)*right,y+height);
+    y=WX_GAP;
     for (int i=0;i<S.sheet.n;i++,y+=WX_STRIDE) {
         int f=i==S.sheet.index;
         float cy=y+WX_ROW*.5f;

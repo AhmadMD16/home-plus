@@ -1,0 +1,23 @@
+set -eu
+export X="$PWD/versus" TZ=Europe/Stockholm
+base=$1
+shift
+export WX="$X/${RUNSET:-measured}" HOMEPLUS_PREVIEW_PREFS='{"clock24":true,"weather":{"enabled":false},"prayer":{"enabled":false}}'
+mkdir -p "$WX"
+test -e "$WX/art" || cp -r "$X/art" "$WX/"
+cd "$base"
+export HOMEPLUS_SERVICE_BIN="$PWD/service/build/linux/homeplus-service"
+source "$X/env.sh"
+export HOMEPLUS_SCREENSHOT="$WX/temp.png" HOMEPLUS_SCREENSHOT_MS=900000
+export HOMEPLUS_LIBJPEG=libjpeg.so.62
+for v in "$@"; do
+  attr=""; d="${v%%:*}"
+  if [[ "$v" == *:start ]]; then attr="HP_AB_START_ONLY=1";fi
+  if [[ "$v" == *:save || "$v" == *:test ]]; then
+     mkdir -p "$WX/images";attr="HP_AB_SHOTS=$WX/images"
+     if [[ "$v" == *:test ]];then attr="$attr HP_CHECK=1"; fi
+  fi
+  file="$WX/${v//:/-}-$(date +%s%N)"
+  echo "$file"
+  env $attr python3 -c 'import time,os,sys;os.environ["HP_AB_LAUNCH"]=str(time.monotonic()*1000);os.execv(sys.argv[1],[sys.argv[1]])' "../$d/native/build/host/ab-run" > "$file.csv" 2> "$file.log" || { tail -n 9 "$file.log"; exit 1; }
+done

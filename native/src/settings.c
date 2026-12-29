@@ -144,6 +144,7 @@ static void row(const char *label, const char *value, Action act, int arg, int c
  * focus on page index (shown on the right); any other page has focus on its row index. */
 void settings_page(int page, int index)
 {
+    if(page==PAGE_PRAYER_PREF || page==PAGE_REMIND){prayer_settings(page,index);return;}
     if (page>=PAGE_PORTS && page<=PAGE_VISIBLE_INPUTS) { personal_page(page,index); return; }
     if (page >= PAGE_WEATHER && page <= PAGE_OFFER) { weather_page(page, index); return; }
     if (page >= PAGE_GUIDE) { design_page(page, index); return; }
@@ -263,6 +264,7 @@ void settings_page(int page, int index)
         row(T("Sounds"), S.sounds_off ? T("Off") : T("On"), ACT_SOUNDS, 0, 0, T("A soft tick when focus moves."));
         row(T("Clock"), S.clock24 ? T("24-Hour") : T("12-Hour"), ACT_CLOCK, 0, 0, T("The clock at the top right."));
         row(T("Weather"), weather_value(), ACT_WEATHER, 0, 1, T("Choose a city to see the weather beside the clock."));
+        row("Bönetider",prayer_value(),ACT_PRAYER,0,1,"Välj stad och anpassa påminnelser.");
         static const char *const formats[]={"","27 dec","Sön 27 dec","2026-12-27"};
         row(T("Date"),S.date_style ? formats[S.date_style] : T("Off"),ACT_DATE,0,0,T("Show the date next to the time."));
         row(T("Wrap apps"),S.wrap_apps ? T("On") : T("Off"),ACT_WRAP,0,0,T("Move between the first and last app."));

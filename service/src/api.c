@@ -4,6 +4,7 @@
  * launcher may use it: each request needs this start's token, which is written into the launcher's own folder (other
  * apps are jailed and can't read it), and requests from a browser (an Origin header) or for another host are refused. */
 #include "backup.h"
+#include "smart.h"
 #include "state.h"
 #include "http_client.h"
 #include <math.h>
@@ -822,6 +823,239 @@ static void weather_fetch(HttpReq *req, const char *url)
         later_json(l, 503, refusal("weather busy"));
 }
 
+typedef struct { Later *response; char path[4096]; cJSON *in,*out; } SmartJob;
+static int smart_busy;
+static void smart_work(WorkTask *task,void *ctx)
+{
+    SmartJob *j=ctx;
+    j->out=smart_run(task,j->path,j->in);
+}
+static void smart_done(Loop *loop,void *ctx,int cancelled)
+{
+    SmartJob *j=ctx;
+    smart_busy=0;
+    later_json(j->response,j->out?200:503,j->out?j->out:refusal("busy"));
+    cJSON_Delete(j->in);free(j);
+}
+static void smart_api(HttpReq *req,const cJSON *body)
+{
+    if(smart_busy || !body) { refuse(req,409,"busy");return; }
+    SmartJob *j=calloc(1,sizeof *j);
+    if(!j) { refuse(req,503,"busy");return; }
+    snprintf(j->path,sizeof j->path,"%s/smart-life.json",config_dir_path());
+    j->in=cJSON_Duplicate(body,1);j->response=later(req);smart_busy=1;
+    if(!work_submit(S.work,smart_work,smart_done,j)) smart_done(S.loop,j,1);
+}
+
+/* One city, two dates. Shared by the launcher and the background notifications. */
+#include "luna_bus.h"
+#include <time.h>
+typedef struct {
+    char date[16];
+    cJSON *json;
+    time_t retry;
+    Later *wait;
+    int pending;
+} PrayDay;
+static struct {
+    PrayDay day[2];
+    unsigned gen;
+    int enabled,alerts,local,mask,hasOffset,offset;
+    double lat,lon;
+    LoopTimerId timer;
+    time_t last;
+} prayer;
+static const char *const keysP[]={"fajr","dhuhr","asr","maghreb","isha"};
+static const char *const titleP[]={"Fajr","Dhuhr","Asr","Maghrib","Isha"};
+static void pray_clear(PrayDay *d)
+{
+    if(d->wait) later_json(d->wait,503,refusal("date changed"));
+    cJSON_Delete(d->json);*d=(PrayDay){0};
+}
+static cJSON *pray_parse(cJSON *raw,const char *date)
+{
+    cJSON *o=cJSON_CreateObject();
+    const cJSON *v=js_get(js_get(raw,"data"),"timings");
+    if(prayer.local && strcmp(js_str(raw,"date"),date)) goto fail;
+    cJSON_AddStringToObject(o,"date",date);
+    int last=-1;
+    for(int i=0;i<5;i++){
+        const char *s=prayer.local?js_str(raw,keysP[i]):js_str(v,titleP[i]);
+        if(!prayer.local) {
+            if(strncmp(s,date,10)||s[10]!='T') goto fail;
+            s+=11;
+            int zh,zm;
+            if(strlen(s)!=14 || (s[8]!='+' && s[8]!='-') || sscanf(s+9,"%2d:%2d",&zh,&zm)!=2 || zh>14 || zm>59) goto fail;
+            cJSON_AddNumberToObject(o,titleP[i],(zh*60+zm)*(s[8]=='-'?-1:1));
+        }
+        int h,m;
+        if(sscanf(s,"%2d:%2d",&h,&m)!=2 || h<0 || h>23 || m<0 || m>59 || h*60+m<=last) goto fail;
+        last=h*60+m;
+        char line[16];snprintf(line,sizeof line,"%02d:%02d",h,m);
+        cJSON_AddStringToObject(o,keysP[i],line);
+    }
+    return o;
+fail:
+    cJSON_Delete(o);return NULL;
+}
+typedef struct { unsigned gen; char date[16]; } PrayerJob;
+static void pray_done(Loop *loop,HttpClientResp *resp,void *ctx)
+{
+    PrayerJob *j=ctx;
+    for(int i=0;i<2 && j->gen==prayer.gen;i++) {
+        PrayDay *d=prayer.day+i;
+        if(strcmp(j->date,d->date)) continue;
+        cJSON *raw=resp->err==HTTP_OK && resp->status==200?cJSON_Parse(resp->body):NULL;
+        d->pending=0;
+        d->json=raw?pray_parse(raw,d->date):NULL;
+        if(d->json && !prayer.local && (!i||!prayer.hasOffset)){
+            prayer.hasOffset=1;
+            prayer.offset=js_get(d->json,"Dhuhr")->valueint;
+        }
+        cJSON_Delete(raw);
+        if(d->wait) later_json(d->wait,d->json?200:502,d->json?cJSON_Duplicate(d->json,1):refusal("prayer unavailable"));
+        d->wait=NULL;
+    }
+    free(j);
+}
+static void pray_fetch(PrayDay *d)
+{
+    if(d->json || d->pending || d->retry>time(NULL)) return;
+    char url[320];
+    if(prayer.local) snprintf(url,sizeof url,"https://www.islamjkpg.se/api/day/%.10s",d->date);
+    else snprintf(url,sizeof url,"https://api.aladhan.com/v1/timings/%.2s-%.2s-%.4s?latitude=%.5f&longitude=%.5f&method=3&iso8601=true",d->date+8,d->date+5,d->date,prayer.lat,prayer.lon);
+    PrayerJob *j=calloc(1,sizeof *j);
+    if(!j) return;
+    j->gen=prayer.gen;strcpy(j->date,d->date);
+    HttpClientReq get={.url=url,.block_local=1,.timeout_ms=5500,.deadline_ms=8500,.max_body_bytes=65536};
+    d->retry=time(NULL)+300;
+    if(http_fetch_async(S.work,S.loop,&get,pray_done,j)) d->pending=1;
+    else free(j);
+}
+static void pray_dates(time_t now)
+{
+    struct tm tm;
+    if(prayer.hasOffset) {
+        now+=prayer.offset*60;
+        if(!gmtime_r(&now,&tm)) return;
+    } else if(!localtime_r(&now,&tm)) return;
+    for(int i=0;i<2;i++){
+        char date[16];strftime(date,sizeof date,"%Y-%m-%d",&tm);
+        PrayDay *d=prayer.day+i;
+        if(strcmp(date,d->date)){
+            pray_clear(d);
+            if(!i && !strcmp(date,prayer.day[1].date)){
+                *d=prayer.day[1];prayer.day[1]=(PrayDay){0};
+            }
+            strcpy(d->date,date);
+            if(!i && d->json && !prayer.local) prayer.offset=js_get(d->json,"Dhuhr")->valueint;
+        }
+        pray_fetch(d);
+        tm.tm_hour=12;tm.tm_mday++;tm.tm_isdst=-1;mktime(&tm);
+    }
+}
+#include "../../native/src/lunar.h"
+#include "luna_util.h"
+static void notice_reply(const cJSON *reply,void *ctx)
+{
+    char *message=ctx;
+    if(!cJSON_IsTrue(js_get(reply,"returnValue")) && prayer.enabled && prayer.alerts && !home_on_screen(S.home)){
+        cJSON *p=cJSON_CreateObject();
+        cJSON_AddStringToObject(p,"sourceId",NATIVE_ID);
+        cJSON_AddStringToObject(p,"message",message);
+        luna_call_obj("luna://com.webos.notification/createToast",p,0,NULL,NULL);
+        cJSON_Delete(p);
+    }
+    free(message);
+}
+static void notice_open(const char *msg,time_t now)
+{
+    char url[1200];snprintf(url,sizeof url,"file://%s/qml/PrayerNotice.qml",S.app_dir);
+    cJSON *launch=cJSON_CreateObject(),*prefs=prefs_now();
+    const cJSON *cfg=js_get(prefs,"prayer");
+    cJSON_AddStringToObject(launch,"appId",NATIVE_ID ".prayer");
+    cJSON_AddStringToObject(launch,"main",url);
+    cJSON_AddStringToObject(launch,"windowType","_WEBOS_SYSTEM_UI_TYPE_OVERLAY");
+    cJSON_AddStringToObject(launch,"defaultWindowType","overlay");
+    cJSON *p=cJSON_AddObjectToObject(launch,"params");
+    cJSON_AddStringToObject(p,"message",msg);
+    const cJSON *corner=js_get(cfg,"corner"),*duration=js_get(cfg,"seconds");
+    cJSON_AddNumberToObject(p,"corner",corner?corner->valueint&3:0);
+    int sec=duration?duration->valueint:5;
+    cJSON_AddNumberToObject(p,"seconds",sec>=3 && sec<=10?sec:5);
+    cJSON_AddBoolToObject(p,"still",js_yes(js_get(prefs,"reduceMotion")));
+    cJSON_AddBoolToObject(p,"solid",js_yes(js_get(prefs,"reduceTransparency"))||js_yes(js_get(prefs,"highContrast")));
+    cJSON_AddBoolToObject(p,"sound",js_yes(js_get(cfg,"sound")));
+    cJSON_AddNumberToObject(p,"angle",prayer_angle(now));
+    luna_ask(LUNA_SYSUI "/launch",launch,notice_reply,strdup(msg));
+    cJSON_Delete(launch);cJSON_Delete(prefs);
+}
+static void pray_tick(Loop *loop,void *ctx)
+{
+    time_t now=time(NULL);
+    prayer.timer=loop_timer_add(loop,(60-now%60)*1000+120,0,pray_tick,NULL);
+    if(now<1735689600 || !home_tv_awake(S.home)) return;
+    pray_dates(now);
+    if(home_on_screen(S.home)|| !*home_last_foreground(S.home) || prayer.last==now/60 || now%60>8) return;
+    static const int lead[]={15,10,5,1,0};
+    for(int i=0;i<2;i++){
+        PrayDay *d=prayer.day+i;
+        if(!d->json) continue;
+        for(int k=0;k<5;k++){
+            struct tm t={.tm_isdst=-1};
+            sscanf(d->date,"%d-%d-%d",&t.tm_year,&t.tm_mon,&t.tm_mday);t.tm_year-=1900;t.tm_mon--;
+            sscanf(js_str(d->json,keysP[k]),"%d:%d",&t.tm_hour,&t.tm_min);
+            const cJSON *off=js_get(d->json,titleP[k]);
+            time_t when=off?timegm(&t)-off->valueint*60:mktime(&t);
+            int left=when/60-now/60;
+            for(int n=0;n<5;n++) if(left==lead[n] && (prayer.mask&(1<<n))) {
+                char msg[100];
+                if(left) snprintf(msg,sizeof msg,"%s om %d min",titleP[k],left);
+                else snprintf(msg,sizeof msg,"Dags för %s",titleP[k]);
+                notice_open(msg,now);prayer.last=now/60;return;
+            }
+        }
+    }
+}
+void prayer_reload(void)
+{
+    cJSON *prefs=prefs_now();
+    const cJSON *p=js_get(prefs,"prayer"),*mask=js_get(p,"mask");
+    double lat=cJSON_GetNumberValue(js_get(p,"latitude")),lon=cJSON_GetNumberValue(js_get(p,"longitude"));
+    int enabled=!cJSON_IsFalse(js_get(p,"enabled"));
+    if(!isfinite(lat)||!isfinite(lon)||fabs(lat)>90||fabs(lon)>180){lat=57.78;lon=14.16;}
+    if(prayer.enabled!=enabled||lat!=prayer.lat||lon!=prayer.lon) {
+        prayer.hasOffset=0;prayer.gen++;for(int i=0;i<2;i++) pray_clear(prayer.day+i);
+    }
+    prayer.enabled=enabled;prayer.lat=lat;prayer.lon=lon;
+    prayer.local=fabs(lat-57.78)<.05 && fabs(lon-14.16)<.08 && (!*js_str(p,"name")|| !strcmp(js_str(p,"name"),"Jönköping"));
+    prayer.alerts=!cJSON_IsFalse(js_get(p,"overlay"));
+    prayer.mask=mask?mask->valueint:31;
+    if(prayer.timer) loop_timer_cancel(S.loop,prayer.timer);
+    prayer.timer=0;
+    if(enabled && prayer.alerts && prayer.mask) prayer.timer=loop_timer_add(S.loop,1200,0,pray_tick,NULL);
+    cJSON_Delete(prefs);
+}
+static void prayer_day(HttpReq *req, const cJSON *body)
+{
+    if(!prayer.enabled){refuse(req,403,"disabled");return;}
+    pray_dates(time(NULL));
+    for(int i=0;i<2;i++){
+        PrayDay *d=prayer.day+i;
+        if(strcmp(js_str(body,"date"),d->date)) continue;
+        if(d->json) reply(req,200,cJSON_Duplicate(d->json,1));
+        else if(d->pending && !d->wait) d->wait=later(req);
+        else refuse(req,503,"unavailable");
+        return;
+    }
+    if(prayer.hasOffset){
+        cJSON *hint=cJSON_CreateObject();
+        cJSON_AddNumberToObject(hint,"offset",prayer.offset);
+        reply(req,200,hint);return;
+    }
+    refuse(req,400,"invalid date");
+}
+
 static void weather_search(HttpReq *req, const cJSON *body)
 {
     const char *q = js_str(body, "query");
@@ -904,6 +1138,8 @@ static const Route ROUTES[] = {
     { "/api/layout", 0, layout },
     { "/api/language", 0, language },
     { "/api/speak", 1, speak },
+    { "/api/smart", 1, smart_api },
+    { "/api/prayer/day", 1, prayer_day },
     { "/api/weather/search", 1, weather_search },
     { "/api/weather/now", 0, weather_now },
     { "/api/prefs", 0, prefs },

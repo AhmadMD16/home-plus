@@ -4,3 +4,7 @@ service/data/
 native/build/
 .claude/
 .idea
+
+# Local Home+ data
+smart-life.json
+homeplus-backup.json

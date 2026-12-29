@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360" role="img" aria-labelledby="title desc">
+<title id="title">Time saved in the desktop launcher test</title><desc id="desc">Percentage reduction in three median times and the 95th percentile for all measured frames compared with Home+ v0.34.1.</desc>
+<rect width="960" height="360" rx="24" fill="#14182a"/><g font-family="system-ui,sans-serif" fill="#faf7ff">
+<text x="38" y="52" font-size="26" font-weight="700">Time saved vs upstream v0.34.1</text>
+<text x="38" y="84" font-size="17" fill="#cbcce5">Desktop simulation   /   48 starts and 1,344 measured frames per launcher</text>
+<text x="38" y="136" font-size="21">First frame</text><rect x="270" y="118" rx="10" width="545" height="20" fill="#30354b"/><rect x="270" y="118" rx="10" width="357.52" height="20" fill="#b1a2ff"/><text x="920" y="136" font-size="22" text-anchor="end" font-weight="700">16.4%</text>
+<text x="38" y="193" font-size="21">Changing rows</text><rect x="270" y="175" rx="10" width="545" height="20" fill="#30354b"/><rect x="270" y="175" rx="10" width="318.28" height="20" fill="#b1a2ff"/><text x="920" y="193" font-size="22" text-anchor="end" font-weight="700">14.6%</text>
+<text x="38" y="250" font-size="21">Settings</text><rect x="270" y="232" rx="10" width="545" height="20" fill="#30354b"/><rect x="270" y="232" rx="10" width="300.84" height="20" fill="#b1a2ff"/><text x="920" y="250" font-size="22" text-anchor="end" font-weight="700">13.8%</text>
+<text x="38" y="307" font-size="21">All frames · p95</text><rect x="270" y="289" rx="10" width="545" height="20" fill="#30354b"/><rect x="270" y="289" rx="10" width="462.16" height="20" fill="#77e4d6"/><text x="920" y="307" font-size="22" text-anchor="end" font-weight="700">21.2%</text>
+</g></svg>

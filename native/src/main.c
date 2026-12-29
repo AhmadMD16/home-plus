@@ -59,6 +59,7 @@ int update(float dt)
     update_clock();
     language_tick();
     weather_tick();
+    prayer_step(dt,&anim);
     updates_tick();
     grid_scroll_tick(dt, &anim);
 
@@ -140,7 +141,10 @@ int update(float dt)
         }
     }
     if (S.moving && !S.reduce_motion) anim = 1; /* wobble */
-    if (S.sheet.page == PAGE_FORECAST) {
+    if (S.sheet.page == PAGE_SMART || S.sheet.page == PAGE_PRAYER) {
+        spring(&S.sheet.t,&S.sheet.tv,!S.sheet.folding,S.sheet.folding?.30f:.42f,1,dt,&anim);
+        if (S.sheet.folding && S.sheet.t<.004f) sheet_close();
+    } else if (S.sheet.page == PAGE_FORECAST) {
         forecast_step(dt, &anim);
     } else if (S.sheet.open) {
         spring(&S.sheet.t, &S.sheet.tv, 1, 0.42f, 0.82f, dt, &anim);
@@ -162,7 +166,7 @@ int update(float dt)
      * Shelf turning by itself moves nothing */
     /* The weather pill itself expands. Keep its lighting focus so folding
      * it does not start another 1.6 s of home animation on the same item. */
-    int expanded = S.sheet.page == PAGE_FORECAST;
+    int expanded = S.sheet.page == PAGE_FORECAST || S.sheet.page == PAGE_SMART || S.sheet.page == PAGE_PRAYER;
     int layer = S.recents.open ? 2 : S.sheet.open && !expanded ? 1 : S.cc.open ? 3 : 0;
     int key = layer == 2 ? 2000000 + S.recents.index * 2 + S.recents.close_all
             : layer == 1 ? 1000000 + (S.sheet.split && S.sheet.side ? 1000 + S.sheet.cat : S.sheet.index)
@@ -418,7 +422,8 @@ int main(int argc, char **argv)
                 {
                     int mx = e.motion.x, my = e.motion.y;
                     to_logical(&mx, &my);
-                    if (pointer_moved(mx, my) && !S.moving && !S.ok_down) pointer_at(mx, my, 1);
+                    if (smart_dragging()) smart_drag(mx);
+                    else if (pointer_moved(mx, my) && !S.moving && !S.ok_down) pointer_at(mx, my, 1);
                 }
                 break;
             case SDL_MOUSEBUTTONDOWN:
@@ -435,7 +440,7 @@ int main(int argc, char **argv)
                         S.ok_long = 0;
                         break;
                     }
-                    S.ptr_press = pointer_at(mx, my, 1);
+                    S.ptr_press = pointer_at(mx, my, S.sheet.page==PAGE_SMART ? SMART_PRESS : 1);
                     /* a click beside a sheet closes it, as Back would */
                     S.ptr_dismiss = !S.ptr_press && S.sheet.open && !S.sheet.locked && !S.recents.open &&
                                     design_hit(mx, my, 0) < 0 && (sheet_button_at(mx, my, &outside), outside);
@@ -537,7 +542,7 @@ int main(int argc, char **argv)
         }
         snd_idle();
         hidden_idle(now);
-        if (S.ok_down && !S.ok_long && now - S.ok_down >= (Uint32)HOLD_MS) {
+        if (S.ok_down && !S.ok_long && !smart_dragging() && now - S.ok_down >= (Uint32)HOLD_MS) {
             S.ok_long = 1;
             if (!S.sheet.open && !S.recents.open && !S.moving && S.zone == 0) {
                 snd_play(SND_SELECT, focus_x());

@@ -1,0 +1,20 @@
+Home+ 0.35.0 • Smart Life • testversion
+
+1. Säkerhetskopiera under Allmänt → Säkerhetskopiering. Installera IPK-filen över Home+ via Apps → Install i webOS Dev Manager på den redan rootade TV:n. Behåll appdata. Om du får en fråga om att ta bort appdata, avbryt. Öppna huset bredvid klockan. Utan konfiguration visas en demo med låtsasenheter. Demoläget återställs när panelen öppnas.
+
+2. För riktig styrning behövs internet, ett Tuya Developer-konto och ett aktivt molnprojekt som får läsa och styra enheterna. Home Assistant eller en ständigt påslagen dator behövs inte. Läs villkor, eventuell kostnad, giltighetstid och anropsgränser innan du aktiverar en tjänst. Denna version stöder Central Europe och Western Europe.
+https://platform.tuya.com/
+https://developer.tuya.com/en/docs/iot/Platform_Configuration_smarthome?id=Kamcgamwoevrx
+
+Skapa eller öppna ett Smart Home-projekt i det datacenter där ditt Smart Life-konto finns. Auktorisera IoT Core och nödvändiga tjänster för enhetsläsning och styrning. Under Devices → Link Tuya App Account → Add App Account, skanna projektets QR-kod med Smart Life och godkänn. Kontrollera att önskade enheter syns i projektet. Ge bara åtkomst till de enheter du vill styra. Ta fram Access ID och Access Secret från projektets översikt. Skicka aldrig nycklar eller din konfigurationsfil till någon.
+
+3. Hämta HomePlus-Smart-Life.py från den här mappen till din Mac. Öppna Terminal. Skriv python3 följt av ett mellanslag, dra HomePlus-Smart-Life.py till Terminal och tryck Retur. Kräver Python 3.9 eller senare. Inga extra paket. Ange eu för Central Europe eller eu-w för Western Europe och sedan nycklarna lokalt. Det är normalt att inget syns när du skriver Access Secret.
+
+4. Ange rum och välj upp till fem enheter per rum, högst 20 rum. Lägg den dimbara eller färgstyrda lampan först. Du kan ange Device ID från projektet om enheten saknas bland de första 50. Tom rad avslutar rummet och en tom rad som rumsnamn avslutar listan. Välj bara säkra laster för fjärrstyrning. Ange rätt typ för att undvika att fel enhet styrs av en scen. Endast lampor ska märkas som lampor.
+
+5. Med befintlig root-SSH till TV:n kan verktyget skicka konfigurationen via SSH. Kontrollera TV-adress och värdnyckel. Verktyget ber om bekräftelse innan det skriver. Om du lämnar adressen tom skapas i stället smart-life.json i din hemmapp. Den innehåller hemligheter i klartext. Överför den i så fall via en skyddad kanal med din befintliga administratörsåtkomst till /var/lib/homeplus/smart-life.json med filrättigheter 600 och ägare root. Om Home+ använder en annan konfigurationsmapp ska filen ligga bredvid config.json. Radera lokala extrakopior efteråt. Öppna inte någon port mot internet. Återkalla projektets behörighet vid behov och ta bort filen från TV:n när du slutar använda kopplingen.
+
+6. Stäng panelen och öppna igen. Demo-texten ska försvinna. Börja med en lampa. OK växlar ström. Vänster/höger på första lampan justerar vit ljusstyrka, OK skickar värdet. På färgraden väljer du nyans och bekräftar med OK (65 procent ljusstyrka). Vänster/höger på rumsnamnet byter rum. OK på rumsnamnet uppdaterar status. Släck allt gäller bara lampor i aktuellt rum. Klicka på reglaget eller håll inne OK och dra. När du släpper skickas nivån. Kommandona skickas ett i taget. Kontrollera resultatet i Smart Life om bara några enheter svarar.
+
+Begränsningar
+Enheter måste tillhandahålla kompatibla standardkoder (switch_led, switch eller switch_N, bright_value_v2, colour_data_v2 och work_mode för RGB). En fläkt eller kontakt har bara på/av. Status hämtas vid öppning, rumsbyte, manuell uppdatering och efter kommandon. Tuya kan visa senast rapporterat läge även när enheten är offline. Vid Okänd, kontrollera enhetskod och projektbehörighet. Vid fel -2 kontrollera fil, rättigheter och rumsdata. Vid -3 kontrollera nätverk och TV-klocka. Testad med simulerad Tuya-tjänst, inte med ditt konto eller fysisk TV.

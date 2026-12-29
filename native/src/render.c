@@ -30,6 +30,7 @@ static struct {
 #define X(n) __typeof__(gl##n) *n;
     GL_FUNCS(X)
 #undef X
+    __typeof__(glScissor) *Scissor;
 } gl;
 
 /* ------------------------------------------------------------------ shaders */
@@ -66,6 +67,10 @@ static const char *FS_HEAD =
     "    vec2 q = abs(p) - b + r;\n"
     "    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
     "}\n";
+
+static const char *FS_FILL =
+    "uniform vec4 u_color;\n"
+    "void main() { gl_FragColor = u_color; }\n";
 
 static const char *FS_TEX =
     "uniform sampler2D u_tex;\n"
@@ -324,22 +329,24 @@ static struct {
     float scale, dx, dy;    /* r_transform(), including the glass's sample coordinates */
     float ox, oy;       /* offset for the current target */
     float bare[3];      /* the colour it was cleared to */
-    Prog tex, logo, shape, shadow, shelf, down, up, glass, sheen;
+    Prog tex, logo, shape, shadow, shelf, down, up, glass, sheen, fill;
     Prog *cur;
     int made;           /* how many programs there are, and the ms they took */
     double made_ms;
     int active_unit, vp_w, vp_h;
     GLuint bound_tex[2], cur_fbo;
-    GLuint quad;
+    GLuint quad, vertex; /* all programs link the same vertex shader */
     Tex white;          /* 1x1, for untextured image draws */
     Target backdrop[2], soft[2]; /* what glass refracts, and its blurred copy: the Top Shelf's picture; the scene */
-    Target d1, d2, d3, u2;       /* the blur's steps */
+    Target d2, d3;               /* intermediate blur levels */
     int targets;                 /* they're made (r_targets_release lets them go) */
     size_t tex_bytes;            /* what the textures hold (r_tex), and how many there are */
     int textures;
     int drawing, used;           /* the backdrop being drawn; the one glass refracts */
     Uint64 print[2];             /* each backdrop's fingerprint: what was drawn into it */
     int held[2];                 /* (it holds what its fingerprint says) */
+    int clip, x0, y0, x1, y1;   /* fully covered screen rectangle, in drawable pixels */
+    int has_draw;                 /* at least one quad since the backdrop clear */
     unsigned drawn[2], serial;   /* how often each was drawn; the last texture's serial */
 } R;
 
@@ -388,19 +395,16 @@ static GLuint compile(GLenum kind, const char *src1, const char *src2)
 static int program(Prog *p)
 {
     Uint64 t0 = SDL_GetPerformanceCounter();
-    GLuint v = compile(GL_VERTEX_SHADER, VS, NULL), f = compile(GL_FRAGMENT_SHADER, FS_HEAD, p->fs);
+    if (!R.vertex) R.vertex = compile(GL_VERTEX_SHADER, VS, NULL);
+    if (!R.vertex) return 0;
+    GLuint f = compile(GL_FRAGMENT_SHADER, FS_HEAD, p->fs);
     p->fs = NULL;
-    if (!v || !f) {
-        if (v) gl.DeleteShader(v);
-        if (f) gl.DeleteShader(f);
-        return 0;
-    }
+    if (!f) return 0;
     p->id = gl.CreateProgram();
-    gl.AttachShader(p->id, v);
+    gl.AttachShader(p->id, R.vertex);
     gl.AttachShader(p->id, f);
     gl.BindAttribLocation(p->id, 0, "a_pos");
     gl.LinkProgram(p->id);
-    gl.DeleteShader(v);
     gl.DeleteShader(f);
     GLint ok = 0;
     gl.GetProgramiv(p->id, GL_LINK_STATUS, &ok);
@@ -505,7 +509,7 @@ static int target(Target *t, int w, int h)
 }
 
 /* every program, in r_init's order of their shaders */
-static Prog *const ALL_PROGS[] = { &R.tex, &R.logo, &R.shape, &R.shadow, &R.shelf, &R.down, &R.up, &R.glass, &R.sheen };
+static Prog *const ALL_PROGS[] = { &R.tex, &R.logo, &R.shape, &R.shadow, &R.shelf, &R.down, &R.up, &R.glass, &R.sheen, &R.fill };
 enum { NPROGS = sizeof ALL_PROGS / sizeof *ALL_PROGS };
 
 int r_warm(void)
@@ -521,7 +525,7 @@ int r_warm(void)
 }
 
 /* every render target, for making them and letting them go */
-static Target *const ALL_TARGETS[] = { &R.backdrop[0], &R.backdrop[1], &R.soft[0], &R.soft[1], &R.d1, &R.d2, &R.d3, &R.u2 };
+static Target *const ALL_TARGETS[] = { &R.backdrop[0], &R.backdrop[1], &R.soft[0], &R.soft[1], &R.d2, &R.d3 };
 enum { NTARGETS = sizeof ALL_TARGETS / sizeof *ALL_TARGETS };
 
 static void drop_targets(void)
@@ -555,8 +559,7 @@ static int make_targets(void)
             gl.Clear(GL_COLOR_BUFFER_BIT);
         }
     }
-    ok = ok && target(&R.d1, BD_W / 2, BD_H / 2) && target(&R.d2, BD_W / 4, (BD_H + 3) / 4) &&
-         target(&R.d3, BD_W / 8, (BD_H + 7) / 8) && target(&R.u2, BD_W / 4, (BD_H + 3) / 4);
+    ok = ok && target(&R.d2, BD_W / 4, (BD_H + 3) / 4) && target(&R.d3, BD_W / 8, (BD_H + 7) / 8);
     bind_target(NULL);
     if (!ok) {
         fprintf(stderr, "homeplus: render targets unavailable\n");
@@ -598,6 +601,51 @@ static void set_uv(Prog *p, float u0, float v0, float u1, float v1)
     p->uv_cur[3] = v1;
 }
 
+/* The dock and the Settings pane refract a separate, already drawn texture.
+ * Their interiors write alpha 1. Only the screen pass underneath can omit
+ * those pixels. Inset beyond the rounded corners, antialiasing and rounding.
+ * Use scissors so the original vertices, interpolation and sample positions
+ * are identical. Fall back to the full draw on any other target or scale. */
+void r_under_glass(float x, float y, float w, float h, float radius)
+{
+    R.clip = 0;
+    if (!gl.Scissor || !R.targets || !R.glass.id || R.cur_fbo || R.dw != R.lw || R.dh != R.lh) return;
+    float pad = ceilf(radius * 0.30f) + 4; /* (1 - 1/sqrt(2)) r in from both edges */
+    R.x0 = (int)ceilf(fmaxf(0, x + R.ox + pad));
+    R.y0 = (int)ceilf(fmaxf(0, y + R.oy + pad));
+    R.x1 = (int)floorf(fminf(R.dw, x + R.ox + w - pad));
+    R.y1 = (int)floorf(fminf(R.dh, y + R.oy + h - pad));
+    R.clip = R.x1 - R.x0 >= 256 && R.y1 - R.y0 >= 96;
+}
+
+void r_under_end(void) { R.clip = 0; }
+
+static void band(int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    gl.Scissor(x, R.dh - y - h, w, h);
+    gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+static int clipped(float x, float y, float w, float h)
+{
+    if (R.scale != 1 || R.cur_fbo) return 0;
+    x += R.ox + R.tx + R.dx;
+    y += R.oy + R.ty + R.dy;
+    if (x >= R.x0 && x + w <= R.x1 && y >= R.y0 && y + h <= R.y1) return 1;
+    /* A small overlap costs less to draw than to split. */
+    float ow = fminf(x + w, R.x1) - fmaxf(x, R.x0);
+    float oh = fminf(y + h, R.y1) - fmaxf(y, R.y0);
+    if (ow <= 0 || oh <= 0 || ow * oh < 80000) return 0;
+    gl.Enable(GL_SCISSOR_TEST);
+    if (y < R.y0) band(0, 0, R.dw, R.y0);
+    if (y + h > R.y1) band(0, R.y1, R.dw, R.dh - R.y1);
+    if (x < R.x0) band(0, R.y0, R.x0, R.y1 - R.y0);
+    if (x + w > R.x1) band(R.x1, R.y0, R.dw - R.x1, R.y1 - R.y0);
+    gl.Disable(GL_SCISSOR_TEST);
+    return 1;
+}
+
 static void quad(Prog *p, float x, float y, float w, float h)
 {
     float ox = R.ox + R.tx, oy = R.oy + R.ty;
@@ -614,6 +662,8 @@ static void quad(Prog *p, float x, float y, float w, float h)
         p->dx = R.dx;
         p->dy = R.dy;
     }
+    if (R.clip && clipped(x, y, w, h)) return;
+    R.has_draw = 1;
     gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
@@ -651,6 +701,7 @@ int r_init(SDL_Window *win, int logical_w, int logical_h)
     }
     GL_FUNCS(X)
 #undef X
+    gl.Scissor = (__typeof__(gl.Scissor))SDL_GL_GetProcAddress("glScissor");
     SDL_GL_GetDrawableSize(win, &R.dw, &R.dh);
     R.vp_w = R.vp_h = -1;
     R.cur_fbo = 0;
@@ -658,7 +709,7 @@ int r_init(SDL_Window *win, int logical_w, int logical_h)
     R.bound_tex[0] = R.bound_tex[1] = 0;
     gl.ActiveTexture(GL_TEXTURE0);
 
-    static const char *const *const FS[] = { &FS_TEX, &FS_LOGO, &FS_SHAPE, &FS_SHADOW, &FS_SHELF, &FS_DOWN, &FS_UP, &FS_GLASS, &FS_SHEEN };
+    static const char *const *const FS[] = { &FS_TEX, &FS_LOGO, &FS_SHAPE, &FS_SHADOW, &FS_SHELF, &FS_DOWN, &FS_UP, &FS_GLASS, &FS_SHEEN, &FS_FILL };
     for (int i = 0; i < NPROGS; i++) {
         memset(ALL_PROGS[i], 0, sizeof *ALL_PROGS[i]);
         ALL_PROGS[i]->fs = *FS[i];
@@ -706,6 +757,8 @@ void r_shutdown(void)
             if (ALL_PROGS[i]->id) gl.DeleteProgram(ALL_PROGS[i]->id);
             ALL_PROGS[i]->id = 0;
         }
+        if (R.vertex) gl.DeleteShader(R.vertex);
+        R.vertex = 0;
         SDL_GL_DeleteContext(R.ctx);
     }
     R.ctx = NULL;
@@ -716,6 +769,7 @@ void r_frame_begin(Uint8 r, Uint8 g, Uint8 b)
 {
     SDL_GL_GetDrawableSize(R.win, &R.dw, &R.dh);
     bind_target(NULL);
+    R.clip = 0;
     R.bare[0] = r / 255.0f, R.bare[1] = g / 255.0f, R.bare[2] = b / 255.0f;
     gl.ClearColor(R.bare[0], R.bare[1], R.bare[2], 1);
     gl.Clear(GL_COLOR_BUFFER_BIT);
@@ -904,6 +958,7 @@ void r_shelf(const Tex *t, Uint8 r, Uint8 g, Uint8 b, Uint8 a, int first, float 
 {
     if (!a && !first) return;
     if (noting(5, t, (float[]){ r, g, b, a, first, scrims }, 6)) return;
+    if (first && !a && R.bare[0] == 0 && R.bare[1] == 0 && R.bare[2] == 0) return;
     if (!use(&R.shelf)) return;
     float uv[4] = { 0, 0, 1, 1 };
     if (t) crop(t, (float)R.lw, (float)R.lh, uv);
@@ -967,6 +1022,15 @@ void r_shadow_under(float x, float y, float w, float h, float radius, float blur
 
 void r_fill(Uint8 r, Uint8 g, Uint8 b, Uint8 a)
 {
+    /* A uniform wash with its edges off screen needs no per-pixel distance
+     * test. Keep transformed draws and backdrop notes on the regular path. */
+    if (!a) return;
+    if (!H.on && R.scale == 1 && R.dx == 0 && R.dy == 0 && R.tx == 0 && R.ty == 0 &&
+        fabsf(R.ox) <= 8 && fabsf(R.oy) <= 8 && use(&R.fill)) {
+        gl.Uniform4f(R.fill.color, r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
+        quad(&R.fill, -16, -16, (float)R.lw + 32, (float)R.lh + 32);
+        return;
+    }
     /* past the edges by more than the pixel orbit moves things: shifted with everything else, an
      * exact fill left a strip at one edge where the next row of tiles showed through the black */
     r_shape(-16, -16, (float)R.lw + 32, (float)R.lh + 32, 0, r, g, b, a, 0, 1, 1);
@@ -998,6 +1062,7 @@ void r_backdrop_begin(int which)
         return;
     }
     R.drawing = which;
+    R.has_draw = 0;
     R.drawn[which]++;
     bind_target(&R.backdrop[which]);
     R.bare[0] = R.bare[1] = R.bare[2] = 0;
@@ -1023,12 +1088,23 @@ static void blur_pass(Prog *p, const Target *src, const Target *dst)
 void r_backdrop_end(void)
 {
     if (!R.targets || R.drawing < 0) return;
+    /* At startup there's often only the black clear. Every tap would
+     * read opaque black. Clear the small target directly in that case. */
+    if (!R.has_draw) {
+        bind_target(&R.soft[R.drawing]);
+        gl.Clear(GL_COLOR_BUFFER_BIT);
+        bind_target(NULL);
+        return;
+    }
     gl.Disable(GL_BLEND);
-    blur_pass(&R.down, &R.backdrop[R.drawing], &R.d1);
-    blur_pass(&R.down, &R.d1, &R.d2);
+    /* Each level has a single reader. On the way back up, its previous contents
+     * are dead. Keep both glass backdrops independent and never sample the output. */
+    Target *soft = &R.soft[R.drawing];
+    blur_pass(&R.down, &R.backdrop[R.drawing], soft);
+    blur_pass(&R.down, soft, &R.d2);
     blur_pass(&R.down, &R.d2, &R.d3);
-    blur_pass(&R.up, &R.d3, &R.u2);
-    blur_pass(&R.up, &R.u2, &R.soft[R.drawing]);
+    blur_pass(&R.up, &R.d3, &R.d2);
+    blur_pass(&R.up, &R.d2, soft);
     gl.Enable(GL_BLEND);
     bind_target(NULL);
 }

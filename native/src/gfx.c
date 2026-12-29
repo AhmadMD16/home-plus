@@ -268,7 +268,7 @@ static int icon_inside(int kind, float x, float y)
  * is like the middles of all the pixels around it is taken as all in or all out, and its points aren't asked. That's a
  * quarter of the work, and wrong only at a tip or a notch smaller than a pixel (three pixels of one glyph at most:
  * test/gfx_test.c holds every glyph to asking them all). */
-Tex *gfx_icon(int kind, int size)
+static Tex *sample_icon(int kind, int size)
 {
     enum { SS = 4 };
     unsigned char *px = malloc((size_t)size * size * 2);
@@ -294,6 +294,39 @@ Tex *gfx_icon(int kind, int size)
     Tex *t = r_tex_alpha(px, size, size);
     free(px);
     return t;
+}
+
+/* These sizes are fixed by the launcher. Each run expands into exactly the
+ * same alpha mask as sample_icon, without doing geometry on the input thread.
+ * Other sizes retain the original renderer. No additional GPU textures. */
+#ifndef HOMEPLUS_GENERATE_GLYPHS
+#include "glyphs.h"
+#endif
+
+Tex *gfx_icon(int kind, int size)
+{
+#ifndef HOMEPLUS_GENERATE_GLYPHS
+    int i = size == 64 ? 0 : size == 72 ? 1 : size == 128 ? 2 : -1;
+    if (i >= 0 && kind >= 0 && kind < ICON_COUNT) {
+        unsigned start = glyph_offsets[i][kind], end = glyph_offsets[i][kind + 1];
+        if (start < end && end <= sizeof glyph_runs) {
+            unsigned char *p = malloc((size_t)size * size);
+            if (!p) return NULL;
+            int at = 0;
+            for (unsigned j = start; j < end; j++) {
+                int v = glyph_runs[j];
+                int n = v < 16 ? 1 : v < 136 ? v - 15 : v - 135;
+                if (n > size * size - at) { at = -1; break; }
+                memset(p + at, v < 16 ? v * 16 - 1 : v < 136 ? 0 : 255, n);
+                at += n;
+            }
+            Tex *t = at == size * size ? r_tex_alpha(p, size, size) : NULL;
+            free(p);
+            if (t) return t;
+        }
+    }
+#endif
+    return sample_icon(kind, size);
 }
 
 /* ------------------------------------------------------------------ text */
@@ -805,19 +838,34 @@ typedef struct {
     char *words;
     Tex *tex;      /* (its own share of it: tex->shared is how many show it) */
     unsigned used; /* when it was last asked for */
+    unsigned short next; /* next slot in this bucket, one-based */
 } Kept;
 
 static struct {
     Kept t[KEPT_TEXTS];
+    unsigned short head[KEPT_TEXTS];
     int n;
     unsigned clock;
 } K;
 
+/* Chains index the same bounded cache. When compacting the array, redirect
+ * the moved entry's link too, including when both are in the same bucket. */
+static unsigned short *kept_link(int i)
+{
+    unsigned short *link = &K.head[K.t[i].hash % KEPT_TEXTS];
+    while (*link != i + 1) link = &K.t[*link - 1].next;
+    return link;
+}
+
 static void kept_drop(int i)
 {
+    *kept_link(i) = K.t[i].next;
     r_tex_free(&K.t[i].tex);
     free(K.t[i].words);
-    K.t[i] = K.t[--K.n];
+    if (i != --K.n) {
+        *kept_link(K.n) = i + 1;
+        K.t[i] = K.t[K.n];
+    }
 }
 
 /* Of those nobody shows, the last used ones stay, as many as hold `most` bytes, and with them all at most `count`. */
@@ -859,8 +907,9 @@ Tex *text_render(Font *f, float px, const char *utf8, int max_w, int *out_w, int
     Uint32 hash = words_hash(utf8);
     Tex *t = NULL;
     int cut = 0;
-    for (int i = 0; i < K.n && !t; i++) {
-        Kept *k = &K.t[i];
+    unsigned short *head = &K.head[hash % KEPT_TEXTS];
+    for (int slot = *head; slot && !t; slot = K.t[slot - 1].next) {
+        Kept *k = &K.t[slot - 1];
         if (k->hash != hash || k->f != f || k->px != px || k->max_w != max_w || strcmp(k->words, utf8)) continue;
         k->used = ++K.clock;
         cut = k->cut;
@@ -871,7 +920,10 @@ Tex *text_render(Font *f, float px, const char *utf8, int max_w, int *out_w, int
         if (!t) return NULL;
         kept_trim(KEPT_BYTES, KEPT_TEXTS - 1);
         char *words = K.n < KEPT_TEXTS ? strdup(utf8) : NULL;
-        if (words) K.t[K.n++] = (Kept){ hash, f, px, max_w, cut, words, r_tex_share(t), ++K.clock };
+        if (words) {
+            K.t[K.n] = (Kept){ hash, f, px, max_w, cut, words, r_tex_share(t), ++K.clock, *head };
+            *head = ++K.n;
+        }
     }
     if (max_w > 0 && !note_held) note_place(f, px, max_w, 0, cut, utf8);
     if (out_w) *out_w = t->w;

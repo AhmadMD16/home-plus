@@ -32,6 +32,10 @@ void r_shutdown(void);
 
 void r_frame_begin(Uint8 r, Uint8 g, Uint8 b); /* screen target, cleared */
 void r_present(void);
+/* Between these calls, omit only screen pixels inside an opaque glass panel
+ * about to be drawn. Its refracted backdrop is always drawn in full. */
+void r_under_glass(float x, float y, float w, float h, float radius);
+void r_under_end(void);
 /* Shifts everything drawn on screen by (dx, dy) logical px: the OLED pixel
  * orbit. What the glass refracts stays put, so the two stay aligned. */
 void r_set_offset(float dx, float dy);

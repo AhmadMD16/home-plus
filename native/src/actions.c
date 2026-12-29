@@ -45,6 +45,7 @@ void run_action(Action act, int arg, const char *id)
     case ACT_SHELF: case ACT_SAVER: case ACT_WRAP: case ACT_LOOP: case ACT_DATE: case ACT_MORE:
         personal_action(act,arg);
         break;
+    case ACT_PRAYER: prayer_action(arg);break;
     case ACT_WEATHER: case ACT_WEATHER_KEY: case ACT_CITY:
         weather_action(act, arg);
         break;
